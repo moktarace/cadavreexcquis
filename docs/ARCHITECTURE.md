@@ -85,3 +85,7 @@ flowchart LR
 ## Ordre d'implémentation
 
 A → B éditeur → C publication/lecture/archives → D Web Push → E finitions : toutes implémentées; voir le tableau d'avancement du README pour ce qui est vérifié en conditions réelles.
+
+## Cases Impro (laboratoire)
+
+Deuxième jeu expérimental, hors navigation, sur un moteur SQL commun aux modes asynchrone et live: voir [cases-impro.md](cases-impro.md) (documentation technique) et [cases-impro-jam-discord.md](cases-impro-jam-discord.md) (guide d’organisation).

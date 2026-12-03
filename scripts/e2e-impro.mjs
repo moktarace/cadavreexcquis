@@ -6,7 +6,8 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { startFakeSupabase } from './e2e-server.mjs';
 
-const { chromium } = createRequire(`${process.env.PW_DIR ?? '/tmp/pw'}/x.js`)('playwright');
+// PW_BROWSER=webkit pour le moteur de Safari (Playwright WebKit, pas Safari lui-même).
+const chromium = createRequire(`${process.env.PW_DIR ?? '/tmp/pw'}/x.js`)('playwright')[process.env.PW_BROWSER ?? 'chromium'];
 const ROOT = new URL('..', import.meta.url).pathname;
 const SHOTS = process.env.SHOTS ?? '/tmp/impro-e2e';
 const PORT = 5199;

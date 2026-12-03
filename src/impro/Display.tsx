@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { displayJoin } from './api';
 import { PlayerChips, ProposalCard, QrCode, Strip, Timer, basePath, useImproImages } from './parts';
+import { gridFit } from './layout';
 import { deletionNotice, improLink } from './steps';
 import type { ImproView } from './types';
 import { useImproGame } from './useGame';
@@ -89,10 +90,10 @@ function Stage({ view, offset, images }: { view: ImproView; offset: number; imag
       );
     case 'drawing':
       return (
-        <div className="imp-d-stage" key={`drawing-${view.position}`}>
+        <div className="imp-d-stage" key={`drawing-${view.position}`} data-dense={view.counts.players > 8 ? '' : undefined}>
           {header}
           <div className="imp-d-main">
-            <Strip cases={view.cases} total={view.total_cases} next={view.position} images={images} className="imp-strip--display" />
+            <Strip cases={view.cases} total={view.total_cases} next={view.position} images={images} className="imp-strip--display" fit={(({ cols, cw }) => ({ cols, cw }))(gridFit(view.total_cases, 54, 37, 0.8, 0))} />
             <aside className="imp-d-side">
               <p className="imp-d-prompt">Dessinez la case {view.position}</p>
               <Timer view={view} offset={offset} className="imp-d-timer" />
@@ -108,9 +109,9 @@ function Stage({ view, offset, images }: { view: ImproView; offset: number; imag
       return (
         <div className="imp-d-stage" key={`${view.step}-${view.position}`}>
           {header}
-          <div className={`imp-grid imp-grid--display ${view.step === 'result_hidden' ? 'imp-grid--dim' : ''}`} style={{ ['--n' as string]: props.length }}>
+          <CardGrid n={props.length} w={93} h={40} gap={2.2} extra={1.8} dim={view.step === 'result_hidden'}>
             {props.map((p) => <ProposalCard key={p.id} p={{ ...p, mine: false }} images={images} big />)}
-          </div>
+          </CardGrid>
           <footer className="imp-d-foot">
             {view.step === 'reveal' && <span className="imp-d-prompt">Voici les propositions !</span>}
             {view.step === 'voting' && (
@@ -137,11 +138,11 @@ function Stage({ view, offset, images }: { view: ImproView; offset: number; imag
                 <ProposalCard p={{ ...winner, mine: false }} images={images} big />
               </div>
             )}
-            <div className="imp-d-others">
+            <CardGrid n={others.length} w={51} h={34} gap={1.2} extra={3.4} className="imp-d-others">
               {others.map((p) => <ProposalCard key={p.id} p={{ ...p, mine: false }} images={images} />)}
-            </div>
+            </CardGrid>
           </div>
-          <Strip cases={view.cases} total={view.total_cases} next={null} images={images} cols={Math.min(view.total_cases, 8)} className="imp-strip--foot" />
+          <Strip cases={view.cases} total={view.total_cases} next={null} images={images} fit={{ cols: view.total_cases, cw: Math.min(8.5, (93 - (view.total_cases - 1) * 0.8) / view.total_cases) }} className="imp-strip--foot" />
         </div>
       );
     }
@@ -154,9 +155,9 @@ function Stage({ view, offset, images }: { view: ImproView; offset: number; imag
           {done ? (
             <>
               <h1 className="imp-d-title imp-d-title--small">La BD est terminée !</h1>
-              <Strip cases={view.cases} total={view.total_cases} images={images} className="imp-strip--final imp-strip--display" />
+              <Strip cases={view.cases} total={view.total_cases} images={images} className="imp-strip--final imp-strip--display" fit={(({ cols, cw }) => ({ cols, cw }))(gridFit(view.total_cases, 93, 26, 0.8, 0))} />
               <p className="imp-d-credits">Dessinée par {authors.join(', ')}</p>
-              <p className="imp-d-sub">{view.cases.map((c) => `${c.position}. ${c.author}`).join('  ·  ')}</p>
+              <p className={`imp-d-sub ${view.total_cases > 8 ? 'imp-d-sub--small' : ''}`}>{view.cases.map((c) => `${c.position}. ${c.author}`).join('  ·  ')}</p>
               <p className="imp-d-sub">{deletionNotice(view.expires_at)}</p>
             </>
           ) : (
@@ -166,4 +167,18 @@ function Stage({ view, offset, images }: { view: ImproView; offset: number; imag
       );
     }
   }
+}
+
+/** Grille de propositions dimensionnée pour tenir dans la zone (de 2 à 16 cartes), la légende s'adaptant à la taille des cartes. */
+function CardGrid({ n, w, h, gap, extra, dim, className = '', children }: { n: number; w: number; h: number; gap: number; extra: number; dim?: boolean; className?: string; children: React.ReactNode }) {
+  const f = gridFit(n, w, h, gap, extra);
+  const cap = Math.max(1.1, Math.min(1.9, f.cw / 6));
+  return (
+    <div
+      className={`imp-grid imp-grid--display ${dim ? 'imp-grid--dim' : ''} ${className}`}
+      style={{ gridTemplateColumns: `repeat(${f.cols}, calc(var(--u) * ${f.cw.toFixed(2)}))`, gap: `calc(var(--u) * ${gap})`, ['--cap' as string]: cap.toFixed(2) }}
+    >
+      {children}
+    </div>
+  );
 }

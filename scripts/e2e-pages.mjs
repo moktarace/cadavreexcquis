@@ -4,7 +4,8 @@
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 import { startFakeSupabase } from './e2e-server.mjs';
-const { chromium } = createRequire(`${process.env.PW_DIR ?? '/tmp/pw'}/x.js`)('playwright');
+// PW_BROWSER=webkit pour le moteur de Safari (Playwright WebKit, pas Safari lui-même).
+const chromium = createRequire(`${process.env.PW_DIR ?? '/tmp/pw'}/x.js`)('playwright')[process.env.PW_BROWSER ?? 'chromium'];
 const DIST = process.env.DIST ?? '/tmp/dist-pages';
 const fake = await startFakeSupabase(54321);
 const prev = spawn('npx', ['vite', 'preview', '--outDir', DIST, '--port', '5198', '--strictPort'], { cwd: new URL('..', import.meta.url).pathname, env: { ...process.env, VITE_BASE: '/caseludiaue/' }, stdio: 'ignore' });

@@ -26,10 +26,11 @@ export function Timer({ view, offset, className = '' }: { view: Pick<ImproView, 
 }
 
 /** La BD en construction: les cases retenues, puis l'emplacement de la prochaine. */
-export function Strip({ cases, total, next, images, className = '', cols }: { cases: readonly ImproCase[]; total: number; next?: number | null; images: SignedImages; className?: string; cols?: number }) {
+/** `fit` (écran de diffusion): colonnes et largeur de case en unités `--u`, calculées pour tenir dans la zone. */
+export function Strip({ cases, total, next, images, className = '', cols, fit }: { cases: readonly ImproCase[]; total: number; next?: number | null; images: SignedImages; className?: string; cols?: number; fit?: { cols: number; cw: number } }) {
   const slots = Array.from({ length: total }, (_, i) => cases.find((c) => c.position === i + 1));
   return (
-    <ol className={`imp-strip ${className}`} style={{ ['--cols' as string]: cols ?? Math.min(total, 4) }} aria-label="La BD jusqu’ici">
+    <ol className={`imp-strip ${className}`} style={fit ? { gridTemplateColumns: `repeat(${fit.cols}, calc(var(--u) * ${fit.cw.toFixed(2)}))`, justifyContent: 'center' } : { ['--cols' as string]: cols ?? Math.min(total, 4) }} aria-label="La BD jusqu’ici">
       {slots.map((c, i) => (
         <li key={i} className={`imp-strip__slot ${c ? 'is-filled' : ''} ${next === i + 1 ? 'is-next' : ''}`}>
           {c ? <CaseImage path={c.image_path} images={images} alt={`Case ${i + 1}, par ${c.author}`} className="sv-thumb" /> : <span className="imp-strip__empty" aria-hidden="true">{i + 1}</span>}
@@ -70,8 +71,9 @@ export function ProposalCard({ p, images, state = {}, onPick, interactive = fals
 }
 
 export function PlayerChips({ players, showDone }: { players: readonly ImproPlayer[]; showDone?: boolean }) {
+  const density = players.length > 12 ? 'imp-chips--tiny' : players.length > 8 ? 'imp-chips--dense' : '';
   return (
-    <ul className="imp-chips" aria-label="Dessinateurs">
+    <ul className={`imp-chips ${density}`} aria-label="Dessinateurs">
       {players.map((p) => (
         <li key={p.seat} className={`imp-chip ${p.status === 'left' ? 'is-left' : ''} ${showDone && p.done ? 'is-done' : ''}`}>
           {showDone && <span aria-hidden="true">{p.done ? '✓' : '…'}</span>} {p.nickname}

@@ -117,16 +117,8 @@ export function HostScreen({ id }: { id: string }) {
         )}
       </ToyCard>
 
-      {displayUrl && (
-        <ToyCard tone="lavender" title="Écran de diffusion" icon="eye">
-          <p className="plain-text">Ouvre l’écran dans un nouvel onglet et partage <strong>uniquement cette fenêtre</strong> sur Discord. Il ne contient aucune commande ni aucun dessin non révélé.</p>
-          <div className="row-buttons">
-            <ToyButton variant="primary" icon="eye" onClick={() => window.open(displayUrl, '_blank', 'noopener')}>Ouvrir l’écran de diffusion</ToyButton>
-            <CopyButton text={displayUrl}>Copier le lien de l’écran</CopyButton>
-          </div>
-        </ToyCard>
-      )}
-
+      {inLobby ? (
+        <>
       {!ended && (
         <ToyCard tone="plain" title="Inviter des joueurs" icon="share">
           <div className="imp-invite">
@@ -137,6 +129,40 @@ export function HostScreen({ id }: { id: string }) {
             </div>
           </div>
         </ToyCard>
+      )}
+      {displayUrl && (
+        <ToyCard tone="lavender" title="Écran de diffusion" icon="eye">
+          <p className="plain-text">Ouvre l’écran dans un nouvel onglet et partage <strong>uniquement cette fenêtre</strong> sur Discord. Il ne contient aucune commande ni aucun dessin non révélé.</p>
+          <div className="row-buttons">
+            <ToyButton variant="primary" icon="eye" onClick={() => window.open(displayUrl, '_blank', 'noopener')}>Ouvrir l’écran de diffusion</ToyButton>
+            <CopyButton text={displayUrl}>Copier le lien de l’écran</CopyButton>
+          </div>
+        </ToyCard>
+      )}
+        </>
+      ) : (
+        <>
+      {displayUrl && (
+        <ToyCard tone="lavender" title="Écran de diffusion" icon="eye">
+          <p className="plain-text">Ouvre l’écran dans un nouvel onglet et partage <strong>uniquement cette fenêtre</strong> sur Discord. Il ne contient aucune commande ni aucun dessin non révélé.</p>
+          <div className="row-buttons">
+            <ToyButton variant="primary" icon="eye" onClick={() => window.open(displayUrl, '_blank', 'noopener')}>Ouvrir l’écran de diffusion</ToyButton>
+            <CopyButton text={displayUrl}>Copier le lien de l’écran</CopyButton>
+          </div>
+        </ToyCard>
+      )}
+      {!ended && (
+        <ToyCard tone="plain" title="Inviter des joueurs" icon="share">
+          <div className="imp-invite">
+            <QrCode text={inviteUrl} label="QR code d’invitation" />
+            <div>
+              <p className="plain-text">Les joueurs scannent le code ou ouvrent le lien depuis leur téléphone, leur tablette ou leur ordinateur.</p>
+              <CopyButton text={inviteUrl}>Copier le lien d’invitation</CopyButton>
+            </div>
+          </div>
+        </ToyCard>
+      )}
+        </>
       )}
 
       {inLobby && rules && draft && (

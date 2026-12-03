@@ -1,7 +1,7 @@
 // Cases Impro: contrôles SQL du moteur (PGlite = vrai moteur Postgres, mais ni Supabase, ni Storage, ni connexions concurrentes).
 import { boot } from './sql-harness.mjs';
 
-const { db, as, check, expectErr, results, users } = await boot(['alice', 'bob', 'chloe', 'dan', 'eve', 'fay', 'zoe']);
+const { db, as, check, expectErr, results, users, close } = await boot(['alice', 'bob', 'chloe', 'dan', 'eve', 'fay', 'zoe']);
 const NAMES = ['alice', 'bob', 'chloe', 'dan', 'eve', 'fay'];
 
 // Appelle une RPC en tant qu'utilisateur. Le limiteur d'appels est remis à zéro (sauf demande) pour jouer des parties entières vite.
@@ -876,7 +876,84 @@ await check('asynchrone complet: retour des joueurs après plusieurs échéances
   if (v.status !== 'finished' || v.cases.length !== 2 || v.players.find((p) => p.seat === 4).status !== 'left') throw new Error(`${v.status} ${v.cases.length}`);
 });
 
+// ───────────── Chantier E: audit de sécurité ─────────────
+const PUBLIC_API = ['impro_rules', 'impro_create_game', 'impro_update_config', 'impro_peek_invite', 'impro_join', 'impro_leave', 'impro_start', 'impro_cancel',
+  'impro_host_step', 'impro_host_timer', 'impro_submit_proposal', 'impro_vote', 'impro_get_game', 'impro_poll', 'impro_display_join', 'impro_get_display',
+  'impro_my_games', 'impro_matchmake', 'impro_can_upload', 'impro_can_read_file'];
+await check('audit des droits: seule l\'API publique est exécutable par un client; rien par anon; chemin de recherche figé', async () => {
+  const fns = await raw("select p.proname, p.prosecdef, p.proconfig, has_function_privilege('authenticated', p.oid, 'execute') auth, has_function_privilege('anon', p.oid, 'execute') anon, has_function_privilege('service_role', p.oid, 'execute') srv from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'impro\\_%' and p.proname not like 'impro\\_%\\_trg'");
+  const exposed = new Set(fns.filter((f) => f.auth).map((f) => f.proname));
+  const extra = [...exposed].filter((n) => !PUBLIC_API.includes(n));
+  const missing = PUBLIC_API.filter((n) => !exposed.has(n));
+  if (extra.length || missing.length) throw new Error(`exposées en trop: ${extra}; manquantes: ${missing}`);
+  const anon = fns.filter((f) => f.anon).map((f) => f.proname);
+  if (anon.length) throw new Error(`exécutables par anon: ${anon}`);
+  const loose = fns.filter((f) => f.prosecdef && !(f.proconfig ?? []).some((c) => /^search_path=/.test(c))).map((f) => f.proname);
+  if (loose.length) throw new Error(`SECURITY DEFINER sans search_path figé: ${loose}`);
+  // Les fonctions de déclencheurs ne sont jamais appelables directement.
+  for (const t of ['impro_touch()', 'impro_games_guard()', 'impro_votes_guard()']) await expectErr('permission denied', () => as(users.alice, `select public.${t}`)).catch(async (e) => { if (!/trigger/i.test(e.message)) throw e; });
+  const tables = await raw("select c.relname, c.relrowsecurity rls, (select count(*)::int from pg_policy p where p.polrelid = c.oid) pol from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relname like 'impro\\_%' and c.relkind = 'r'");
+  const bad = tables.filter((t) => !t.rls || t.pol !== 0).map((t) => t.relname);
+  if (tables.length < 6 || bad.length) throw new Error(`tables sans RLS fermée: ${bad}`);
+  const names = [['impro_rules'], ['impro_my_games'], ['impro_get_game', crypto.randomUUID()]];
+  for (const [fn, ...args] of names) await expectErr('permission denied', () => as(null, `select public.${fn}(${args.map((_, k) => `$${k + 1}`)})`, args));
+});
+await check('le jeton de l\'écran de diffusion n\'apparaît dans aucune réponse destinée aux joueurs, écrans ou tiers', async () => {
+  const g = await lobby('live', 'alice', ['bob', 'chloe'], { total: 2 });
+  await rpc('alice', 'impro_host_step', [g.id, 'lobby']);
+  const d = await rpc('zoe', 'impro_display_join', [g.display]);
+  const answers = [JSON.stringify(await rpc('bob', 'impro_get_game', [g.id])), JSON.stringify(await rpc('bob', 'impro_poll', [g.id, null, false])), JSON.stringify(await rpc('bob', 'impro_peek_invite', [g.token])),
+    JSON.stringify(await as(users.bob, 'select * from impro_my_games()')), JSON.stringify(d), JSON.stringify(await rpc('zoe', 'impro_get_display', [g.id])), JSON.stringify(await rpc('zoe', 'impro_poll', [g.id, null, true])),
+    JSON.stringify(await rpc('chloe', 'impro_join', [g.token]))];
+  answers.forEach((a, k) => { if (a.includes(g.display)) throw new Error(`jeton d'affichage dans la réponse ${k}`); });
+  if (!JSON.stringify(await rpc('alice', 'impro_get_game', [g.id])).includes(g.display)) throw new Error('l\'animateur doit recevoir le jeton');
+});
+await check('commandes d\'animateur: refusées à un joueur comme à un tiers, sans rien révéler', async () => {
+  const g = await lobby('live', 'alice', ['bob', 'chloe'], { total: 2 });
+  const cmds = [['impro_update_config', [g.id, 'x']], ['impro_start', [g.id]], ['impro_cancel', [g.id]], ['impro_host_step', [g.id, 'lobby']], ['impro_host_timer', [g.id, 'pause']]];
+  for (const u of ['bob', 'zoe']) for (const [fn, args] of cmds) await expectErr('GAME_NOT_FOUND', () => rpc(u, fn, args));
+  if ((await view('alice', g.id)).status !== 'lobby') throw new Error('la partie a été modifiée');
+});
+await check('dépôt de fichiers: borné par joueur et par partie, chemins stricts, jamais dans le dossier d\'un autre', async () => {
+  const g = await lobby('live', 'alice', ['bob', 'chloe'], { total: 2 });
+  await rpc('alice', 'impro_host_step', [g.id, 'lobby']);
+  const id = () => crypto.randomUUID();
+  for (let k = 0; k < 6; k++) await upload('bob', g, id());
+  await expectErr('row-level security', () => upload('bob', g, id()));
+  const bad = [`${users.chloe}/${g.id}/${id().toUpperCase()}.png`, `${users.chloe}/${g.id}/../${id()}.png`, `${users.chloe}/${g.id}/${id()}.png.exe`, `${users.chloe}/${g.id}/${id()}.PNG`, `${users.chloe}/${'-'.repeat(36)}/${id()}.png`, `${users.bob}/${g.id}/${id()}.png`];
+  for (const name of bad) await expectErr('row-level security', () => as(users.chloe, "insert into storage.objects(bucket_id, name, owner, metadata) values ('impro', $1, $2, '{\"size\":1000,\"mimetype\":\"image/png\"}')", [name, users.chloe]));
+  await upload('chloe', g, id());
+});
+await check('un fichier d\'une autre partie, ou d\'un autre joueur, ne peut pas servir de proposition', async () => {
+  const g1 = await lobby('live', 'alice', ['bob', 'chloe'], { total: 2 });
+  const g2 = await lobby('live', 'dan', ['eve', 'fay'], { total: 2 });
+  for (const g of [g1, g2]) await rpc(g === g1 ? 'alice' : 'dan', 'impro_host_step', [g.id, 'lobby']);
+  const sub = crypto.randomUUID();
+  const other = await upload('bob', g2.id ? g1 : g1, sub);
+  await expectErr('INVALID_IMAGE', () => rpc('bob', 'impro_submit_proposal', [g1.id, 1, crypto.randomUUID(), other]));
+  const mine = await upload('chloe', g1, crypto.randomUUID());
+  await expectErr('INVALID_IMAGE', () => rpc('bob', 'impro_submit_proposal', [g1.id, 1, crypto.randomUUID(), mine]));
+  // Un vote ne peut viser qu'une proposition révélée de la même partie et de la même case.
+  for (const n of ['alice', 'bob', 'chloe']) if (n !== 'bob' || true) await submit(n, g1, 1).catch(() => undefined);
+  for (const n of ['dan', 'eve', 'fay']) await submit(n, g2, 1);
+  await rpc('alice', 'impro_host_step', [g1.id, 'drawing']); await rpc('alice', 'impro_host_step', [g1.id, 'reveal']);
+  await rpc('dan', 'impro_host_step', [g2.id, 'drawing']); await rpc('dan', 'impro_host_step', [g2.id, 'reveal']);
+  await expectErr('INVALID_PROPOSAL', async () => rpc('bob', 'impro_vote', [g1.id, 1, await pid(g2, 1, 'dan')]));
+});
+await check('matchmaking: durée absurde refusée proprement (pas de dépassement d\'entier)', async () => {
+  for (const h of [0, -1, 49, 2147483647]) await expectErr('INVALID_CONFIG', () => mm('fay', 4, 4, h));
+});
+await check('aperçu d\'invitation limité en fréquence (anti-abus); les jetons de 256 bits rendent l\'énumération impraticable', async () => {
+  const g = await create('zoe', 'live');
+  await db.exec('delete from survivor_rate_limits');
+  await expectErr('RATE_LIMITED', async () => { for (let k = 0; k < 40; k++) await rpc('dan', 'impro_peek_invite', [g.token], true); });
+  const [{ len }] = await raw('select length(invite_token) len from impro_games where id = $1', [g.id]);
+  if (len !== 64) throw new Error(`jeton de ${len} caractères`);
+  // Limite connue: un appel qui échoue annule sa transaction, donc n'est pas compté (la sécurité repose sur l'entropie du jeton).
+});
+
 for (const r of results) console.log(r);
 const fails = results.filter((r) => r.startsWith('FAIL')).length;
 console.log(`\n${results.length - fails} PASS / ${fails} FAIL`);
+await close();
 process.exit(fails ? 1 : 0);

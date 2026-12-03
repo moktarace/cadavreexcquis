@@ -55,7 +55,8 @@ declare v_uid uuid := auth.uid(); v_id uuid; c record; v_created jsonb; v_secs i
 begin
   if v_uid is null then raise exception 'NOT_AUTHENTICATED'; end if;
   perform public.survivor_hit(v_uid, 'impro_mm', 30, 60);
-  v_secs := coalesce(p_hours, 0) * 3600;
+  if p_hours is null or p_hours not between 1 and 48 then raise exception 'INVALID_CONFIG'; end if;
+  v_secs := p_hours * 3600;
   perform public.impro_validate_config('async', p_total, p_max, v_secs, v_secs);
   perform pg_advisory_xact_lock(hashtextextended('impro:mm:' || p_total || ':' || p_max || ':' || p_hours, 0));
 
@@ -97,5 +98,40 @@ begin
   end loop;
 end $$;
 
+-- Durcissements (audit): aperçu d'invitation limité en fréquence (anti-abus; les appels qui échouent annulent leur transaction donc ne
+-- sont pas comptés: la sécurité des liens repose sur l'entropie des jetons, 256 bits), dépôt de fichiers borné par joueur et par partie
+-- (aucune écriture illimitée dans le Storage) et chemin strictement conforme (identifiants au format UUID).
+create or replace function public.impro_peek_invite(p_token text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare v_uid uuid := auth.uid(); g public.impro_games;
+begin
+  if v_uid is null then raise exception 'NOT_AUTHENTICATED'; end if;
+  perform public.survivor_hit(v_uid, 'impro_peek', 30, 60);
+  select * into g from public.impro_games where invite_token = p_token;
+  if not found then raise exception 'INVITE_NOT_FOUND'; end if;
+  perform public.impro_tick(g.id);
+  select * into g from public.impro_games where id = g.id;
+  return jsonb_build_object('mode', g.mode, 'status', g.status,
+    'theme', case when g.theme_secret and g.status = 'lobby' then null else g.theme end,
+    'from', (select nickname from public.profiles where id = g.host_id),
+    'players', public.impro_active_count(g.id), 'max_players', g.max_players, 'total_cases', g.total_cases,
+    'mine', g.host_id = v_uid or exists (select 1 from public.impro_players where game_id = g.id and user_id = v_uid),
+    'joinable', g.status not in ('finished', 'abandoned', 'expired') and public.impro_active_count(g.id) < g.max_players
+                and (g.mode = 'live' or g.status = 'lobby'));
+end $$;
+
+create or replace function public.impro_can_upload(p_name text) returns boolean language plpgsql stable security definer set search_path = public as $$
+declare v_game uuid; g public.impro_games;
+begin
+  if p_name !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.png$' then return false; end if;
+  v_game := (storage.foldername(p_name))[2]::uuid;
+  select * into g from public.impro_games where id = v_game;
+  return found and (storage.foldername(p_name))[1] = auth.uid()::text and g.status = 'drawing'
+     and exists (select 1 from public.impro_players where game_id = v_game and user_id = auth.uid() and status = 'active')
+     -- Une proposition par case, avec de la marge pour les relances: au-delà, c'est un abus.
+     and (select count(*) from storage.objects o where o.bucket_id = 'impro' and o.name like auth.uid()::text || '/' || v_game::text || '/%') < g.total_cases * 3;
+end $$;
+
+revoke all on function public.impro_peek_invite(text), public.impro_can_upload(text) from public, anon, authenticated;
+grant execute on function public.impro_peek_invite(text), public.impro_can_upload(text) to authenticated;
 revoke all on function public.impro_matchmake(int, int, int) from public, anon, authenticated;
 grant execute on function public.impro_matchmake(int, int, int) to authenticated;
