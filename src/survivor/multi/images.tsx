@@ -28,11 +28,12 @@ export class UrlCache {
   constructor(
     private readonly sign: Sign = signedUrls,
     private readonly now: () => number = Date.now,
+    private readonly renewAfter: number = RENEW_AFTER_MS,
   ) {}
 
   isStale(path: string) {
     const e = this.urls.get(path);
-    return !e || this.now() - e.at > RENEW_AFTER_MS;
+    return !e || this.now() - e.at > this.renewAfter;
   }
 
   /** Demande les URL manquantes ou périmées (toutes si `force`); une même demande en cours n'est pas répétée. Renvoie vrai si quelque chose a changé. */
@@ -68,10 +69,13 @@ export interface SignedImages {
   renew: (path: string) => Promise<void>;
 }
 
-export function useSignedImages(paths: readonly string[]): SignedImages {
-  const cache = useMemo(() => new UrlCache(), []);
+/** `source`: autre bucket (Cases Impro); `renewAfterMs` renseigné = les adresses sont aussi renouvelées seules pendant que l'écran reste ouvert. */
+export function useSignedImages(paths: readonly string[], source?: { sign: Sign; renewAfterMs: number }): SignedImages {
+  const cache = useMemo(() => new UrlCache(source?.sign, Date.now, source?.renewAfterMs), [source?.sign, source?.renewAfterMs]);
   const [, setTick] = useState(0);
   const key = paths.join('|');
+  const latest = useRef(paths);
+  latest.current = paths;
   useEffect(() => {
     let alive = true;
     void cache.ensure(paths).then((changed) => alive && changed && setTick((n) => n + 1));
@@ -80,6 +84,11 @@ export function useSignedImages(paths: readonly string[]): SignedImages {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, cache]);
+  useEffect(() => {
+    if (!source) return;
+    const t = setInterval(() => void cache.ensure(latest.current).then((changed) => changed && setTick((n) => n + 1)), 60_000);
+    return () => clearInterval(t);
+  }, [source, cache]);
   const renew = useCallback(
     async (path: string) => {
       await cache.ensure([path], true);

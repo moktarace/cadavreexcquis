@@ -88,8 +88,15 @@ export interface ImproView {
 }
 
 export interface ImproResult {
-  outcome: 'created' | 'updated' | 'joined' | 'left' | 'started' | 'cancelled' | 'stepped' | 'submitted' | 'duplicate' | 'voted';
+  outcome: 'created' | 'updated' | 'joined' | 'left' | 'started' | 'cancelled' | 'stepped' | 'submitted' | 'duplicate' | 'voted' | 'timer';
   game: ImproView;
+}
+
+/** Réponse de `impro_poll` quand rien n'a changé depuis la révision connue. */
+export interface ImproUnchanged {
+  unchanged: true;
+  rev: number;
+  server_now: string;
 }
 
 export interface ImproSummary {

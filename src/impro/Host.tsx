@@ -1,0 +1,185 @@
+import { useEffect, useState } from 'react';
+import { go } from '../app/router';
+import { PageFrame } from '../pages/shared';
+import { ToyButton, ToyCard, ToyDialog } from '../ui';
+import { cancelGame, fetchRules, hostStep, hostTimer, updateConfig } from './api';
+import { ConfigForm, defaultLiveConfig, errorText, toPatch, type LiveConfig } from './Home';
+import { CopyButton, PlayerChips, ProposalCard, QrCode, Strip, Timer, basePath, useImproImages } from './parts';
+import { STEP_TITLES, deletionNotice, hostNext, improLink, phaseSummary } from './steps';
+import type { ImproResult, ImproRules } from './types';
+import { useImproGame } from './useGame';
+
+const codeOf = (e: unknown) => (e as { code?: string }).code;
+
+/** Régie de l'animateur: pilote chaque étape, le chronomètre et l'écran de diffusion. Aucune règle ici: tout est décidé par le serveur. */
+export function HostScreen({ id }: { id: string }) {
+  const { view, error, offset, refresh, apply } = useImproGame(id);
+  const images = useImproImages(view ? [...new Set([...view.proposals.map((p) => p.image_path), ...view.cases.map((c) => c.image_path)])] : []);
+  const [rules, setRules] = useState<ImproRules | null>(null);
+  const [draft, setDraft] = useState<LiveConfig | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<'cancel' | 'empty' | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    fetchRules().then(setRules, () => undefined);
+  }, []);
+  const inLobby = view?.status === 'lobby';
+  useEffect(() => {
+    if (!view || !rules || !inLobby || draft) return;
+    setDraft({ ...defaultLiveConfig(rules), theme: view.theme ?? '', totalCases: view.total_cases, maxPlayers: view.max_players, drawSeconds: view.draw_seconds, voteSeconds: view.vote_seconds, hostPlays: view.host_plays, themeSecret: view.theme_secret });
+  }, [view, rules, inLobby, draft]);
+
+  if (!view) {
+    return (
+      <PageFrame title="Régie" subtitle="Connexion à la partie…" tone="lavender" backHref="#/lab/cases-impro">
+        <p className="hint" role="status">{error ?? 'Chargement…'}</p>
+        {error && <ToyButton variant="soft" icon="rotate" onClick={() => void refresh()}>Réessayer</ToyButton>}
+      </PageFrame>
+    );
+  }
+  if (!view.is_host) {
+    return (
+      <PageFrame title="Régie" tone="lavender" backHref="#/lab/cases-impro">
+        <p className="sv-notice sv-notice--error" role="alert">Seul l’animateur peut piloter cette partie. Cette régie doit être ouverte dans le navigateur qui a créé la salle.</p>
+      </PageFrame>
+    );
+  }
+
+  const run = async (fn: () => Promise<ImproResult>) => {
+    setBusy(true);
+    setActionError(null);
+    try {
+      apply((await fn()).game);
+    } catch (e) {
+      // Commande périmée (double clic, autre onglet): la vue est déjà plus avancée.
+      if (codeOf(e) === 'STALE_STEP' || codeOf(e) === 'STALE_POSITION') await refresh();
+      setActionError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const next = hostNext(view);
+  const ended = view.status === 'finished' || view.status === 'abandoned' || view.status === 'expired';
+  const timed = view.status === 'drawing' || view.status === 'voting';
+  const displayUrl = view.display_token ? improLink(basePath(), 'display', view.display_token) : null;
+  const inviteUrl = improLink(basePath(), 'join', view.invite_token);
+  const needMore = inLobby && view.counts.players < view.min_players;
+  const step = () => next && void run(() => hostStep(view.id, next.step, view.position));
+  const props = view.proposals.filter((p) => p.position === view.position && p.label);
+
+  return (
+    <PageFrame title="Régie" subtitle={`${view.theme ?? ''} · ${phaseSummary(view)}`} tone="lavender" backHref="#/lab/cases-impro">
+      {error && <p className="sv-notice" role="status">Connexion instable: {error}</p>}
+      {actionError && <p className="sv-notice sv-notice--error" role="alert">{actionError}</p>}
+
+      <ToyCard tone="yellow" title={STEP_TITLES[view.step]} icon="play" className="imp-host-main">
+        {timed && (
+          <div className="imp-host-timer">
+            <Timer view={view} offset={offset} className="imp-host-timer__clock" />
+            <div className="row-buttons">
+              <ToyButton variant="soft" size="s" icon={view.paused ? 'play' : 'pause'} disabled={busy} onClick={() => void run(() => hostTimer(view.id, view.paused ? 'resume' : 'pause'))}>{view.paused ? 'Reprendre' : 'Pause'}</ToyButton>
+              <ToyButton variant="soft" size="s" icon="plus" disabled={busy} onClick={() => void run(() => hostTimer(view.id, 'add', 30))}>30 s</ToyButton>
+              <ToyButton variant="soft" size="s" icon="plus" disabled={busy} onClick={() => void run(() => hostTimer(view.id, 'add', 60))}>1 min</ToyButton>
+            </div>
+            <p className="hint">Le chronomètre ne change jamais d’étape tout seul : c’est toi qui décides quand passer à la suite.</p>
+          </div>
+        )}
+        {view.status === 'drawing' && <p className="plain-text"><strong>{view.counts.submitted}/{view.counts.players}</strong> dessins terminés</p>}
+        {view.status === 'voting' && <p className="plain-text"><strong>{view.counts.voted}/{view.counts.players}</strong> votes enregistrés</p>}
+        {next && (
+          <div className="row-buttons">
+            <ToyButton variant="primary" size="xl" icon="check" disabled={busy || needMore} onClick={() => (next.confirm ? setConfirm('empty') : step())}>{busy ? 'Un instant…' : next.label}</ToyButton>
+          </div>
+        )}
+        {needMore && <p className="hint">Il faut au moins {view.min_players} dessinateurs pour lancer la partie ({view.counts.players} pour l’instant).</p>}
+        {ended && <p className="plain-text">{deletionNotice(view.expires_at) ?? 'La partie est terminée.'}</p>}
+      </ToyCard>
+
+      <ToyCard tone="plain" title={`Dessinateurs (${view.counts.players}/${view.max_players})`} icon="pages">
+        <PlayerChips players={view.players} showDone={timed} />
+        {view.players.length === 0 && <p className="hint">Personne pour l’instant. Partage le lien ou le QR code.</p>}
+        {view.host_plays && !ended && (
+          <div className="row-buttons">
+            <ToyButton variant="soft" size="s" icon="pencil" onClick={() => window.open(`#/lab/cases-impro/game/${view.id}`, '_blank', 'noopener')}>Dessiner (mon écran de joueur)</ToyButton>
+          </div>
+        )}
+      </ToyCard>
+
+      {displayUrl && (
+        <ToyCard tone="lavender" title="Écran de diffusion" icon="eye">
+          <p className="plain-text">Ouvre l’écran dans un nouvel onglet et partage <strong>uniquement cette fenêtre</strong> sur Discord. Il ne contient aucune commande ni aucun dessin non révélé.</p>
+          <div className="row-buttons">
+            <ToyButton variant="primary" icon="eye" onClick={() => window.open(displayUrl, '_blank', 'noopener')}>Ouvrir l’écran de diffusion</ToyButton>
+            <CopyButton text={displayUrl}>Copier le lien de l’écran</CopyButton>
+          </div>
+        </ToyCard>
+      )}
+
+      {!ended && (
+        <ToyCard tone="plain" title="Inviter des joueurs" icon="share">
+          <div className="imp-invite">
+            <QrCode text={inviteUrl} label="QR code d’invitation" />
+            <div>
+              <p className="plain-text">Les joueurs scannent le code ou ouvrent le lien depuis leur téléphone, leur tablette ou leur ordinateur.</p>
+              <CopyButton text={inviteUrl}>Copier le lien d’invitation</CopyButton>
+            </div>
+          </div>
+        </ToyCard>
+      )}
+
+      {inLobby && rules && draft && (
+        <ToyCard tone="plain" title="Réglages de la partie" icon="gear">
+          <ConfigForm rules={rules} value={draft} onChange={(v) => { setDraft(v); setSaved(false); }} disabled={busy} />
+          <div className="row-buttons">
+            <ToyButton variant="soft" icon="check" disabled={busy || saved} onClick={() => void run(async () => { const r = await updateConfig(view.id, toPatch(draft)); setSaved(true); return r; })}>{saved ? 'Réglages enregistrés' : 'Enregistrer les réglages'}</ToyButton>
+          </div>
+        </ToyCard>
+      )}
+
+      {props.length > 0 && !ended && (
+        <>
+          <h2 className="sv-lab-title">Propositions de la case {view.position}</h2>
+          <div className="imp-grid">{props.map((p) => <ProposalCard key={p.id} p={p} images={images} />)}</div>
+        </>
+      )}
+      {(view.cases.length > 0 || view.status === 'drawing') && <Strip cases={view.cases} total={view.total_cases} next={ended ? null : view.position} images={images} />}
+
+      {!ended && (
+        <div className="row-buttons">
+          <ToyButton variant="danger" size="s" disabled={busy} onClick={() => setConfirm('cancel')}>{inLobby ? 'Annuler la partie' : 'Interrompre la partie'}</ToyButton>
+        </div>
+      )}
+      {ended && <div className="row-buttons"><ToyButton variant="soft" icon="home" onClick={() => go({ name: 'impro', screen: 'home' })}>Mes parties</ToyButton></div>}
+
+      <ToyDialog
+        open={confirm === 'cancel'}
+        title={inLobby ? 'Annuler la partie ?' : 'Interrompre la partie ?'}
+        tone="error"
+        onClose={() => setConfirm(null)}
+        actions={
+          <>
+            <ToyButton variant="ghost" onClick={() => setConfirm(null)}>Non, continuer</ToyButton>
+            <ToyButton variant="danger" onClick={() => { setConfirm(null); void run(() => cancelGame(view.id)); }}>{inLobby ? 'Annuler la partie' : 'Interrompre'}</ToyButton>
+          </>
+        }
+      >
+        <p className="plain-text">La partie s’arrête pour tout le monde. Les dessins restent consultables et exportables jusqu’à leur suppression automatique.</p>
+      </ToyDialog>
+      <ToyDialog
+        open={confirm === 'empty'}
+        title="Aucun dessin envoyé"
+        onClose={() => setConfirm(null)}
+        actions={
+          <>
+            <ToyButton variant="ghost" onClick={() => setConfirm(null)}>Attendre</ToyButton>
+            <ToyButton variant="primary" onClick={() => { setConfirm(null); step(); }}>Passer quand même</ToyButton>
+          </>
+        }
+      >
+        <p className="plain-text">Personne n’a encore terminé son dessin: la case sera rejouée avec un nouveau chronomètre.</p>
+      </ToyDialog>
+    </PageFrame>
+  );
+}

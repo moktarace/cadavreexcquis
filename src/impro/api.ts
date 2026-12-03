@@ -1,6 +1,6 @@
 import { ApiError, ensureSession } from '../backend/api';
 import { supabase } from '../backend/client';
-import { improPath, type ConfigPatch, type CreateInput, type ImproInvite, type ImproResult, type ImproRules, type ImproStep, type ImproSummary, type ImproView } from './types';
+import { improPath, type ConfigPatch, type CreateInput, type ImproInvite, type ImproResult, type ImproRules, type ImproStep, type ImproSummary, type ImproUnchanged, type ImproView } from './types';
 
 /** Messages des erreurs levées par les RPC `impro_*` (la base ne dit jamais plus que le code). */
 export const MESSAGES: Record<string, string> = {
@@ -52,6 +52,10 @@ export const fetchRules = () => rpc<ImproRules>('impro_rules');
 export const myGames = () => rpc<ImproSummary[]>('impro_my_games').then((rows) => rows ?? []);
 export const getGame = (id: string) => rpc<ImproView>('impro_get_game', { p_game: id });
 export const getDisplay = (id: string) => rpc<ImproView>('impro_get_display', { p_game: id });
+/** Lecture par révision: la vue complète si la partie a changé depuis `rev`, sinon seulement `{ unchanged, rev, server_now }`. */
+export const pollGame = (id: string, rev: number | null, display = false) => rpc<ImproView | ImproUnchanged>('impro_poll', { p_game: id, p_rev: rev, p_public: display });
+export const hostTimer = (id: string, action: 'pause' | 'resume' | 'add', seconds: number | null = null) =>
+  rpc<ImproResult>('impro_host_timer', { p_game: id, p_action: action, p_seconds: seconds });
 export const displayJoin = (token: string) => rpc<ImproView>('impro_display_join', { p_token: token });
 export const peekInvite = (token: string) => rpc<ImproInvite>('impro_peek_invite', { p_token: token });
 

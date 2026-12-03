@@ -20,6 +20,7 @@ import { Dock, type DockItem } from './ui';
 
 // Chargé à part: le laboratoire n'alourdit pas le jeu et n'a aucun lien dans la navigation.
 const SurvivorPage = lazy(() => import('./survivor/SurvivorPage'));
+const ImproPage = lazy(() => import('./impro/ImproPage'));
 
 interface NavEntry {
   id: string;
@@ -71,6 +72,7 @@ function Page({ route }: { route: Route }) {
       return <AdminPage />;
     case 'draw':
     case 'survivor':
+    case 'impro':
       return null;
   }
 }
@@ -105,6 +107,13 @@ export function App() {
     return (
       <Suspense fallback={null}>
         <SurvivorPage invite={route.invite ?? null} />
+      </Suspense>
+    );
+  }
+  if (route.name === 'impro') {
+    return (
+      <Suspense fallback={null}>
+        <ImproPage screen={route.screen} arg={route.arg ?? null} />
       </Suspense>
     );
   }

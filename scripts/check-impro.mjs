@@ -39,7 +39,7 @@ const raw = async (sql, params) => (await db.query(sql, params)).rows;
 // Remonte le temps d'une partie (le garde-fou normal réinitialise l'activité à chaque mise à jour).
 const backdate = async (g, { deadline = false, activityDays = 0 } = {}) => {
   await db.exec('alter table impro_games disable trigger impro_games_guard');
-  if (deadline) await db.query("update impro_games set deadline_at = now() - interval '1 second' where id = $1 and deadline_at is not null", [g.id]);
+  if (deadline) await db.query("update impro_games set deadline_at = now() - interval '10 seconds' where id = $1 and deadline_at is not null", [g.id]);
   if (activityDays) await db.query('update impro_games set last_activity_at = now() - make_interval(days => $2) where id = $1', [g.id, activityDays]);
   await db.exec('alter table impro_games enable trigger impro_games_guard');
 };
@@ -563,6 +563,53 @@ await check('isolation: Cases Impro ne touche ni Survivor ni le jeu classique', 
   if (n !== 0 || c !== 0) throw new Error(`${n} parties Survivor, ${c} contributions créées`);
   const b = await raw("select id from storage.buckets order by id");
   if (!b.some((x) => x.id === 'impro') || !b.some((x) => x.id === 'survivor')) throw new Error('buckets');
+});
+
+// ───────────── Chantier B: chronomètre de la régie, lecture par révision ─────────────
+const timer = (u, g, action, s = null) => rpc(u, 'impro_host_timer', [g.id, action, s]);
+await check('régie: pause, reprise et temps ajouté; un chronomètre écoulé ne change pas d\'étape', async () => {
+  const g = await lobby('live', 'alice', ['bob', 'chloe'], { draw: 120 });
+  await expectErr('ILLEGAL_PHASE', () => timer('alice', g, 'pause'));
+  await rpc('alice', 'impro_host_step', [g.id, 'lobby']);
+  await expectErr('GAME_NOT_FOUND', () => timer('bob', g, 'pause'));
+  await expectErr('INVALID_CONFIG', () => timer('alice', g, 'add', 5));
+  await expectErr('INVALID_CONFIG', () => timer('alice', g, 'zzz'));
+  let v = (await timer('alice', g, 'pause')).game;
+  const frozen = v.seconds_left;
+  if (!v.paused || v.deadline_at !== null || !(frozen > 100 && frozen <= 120)) throw new Error(JSON.stringify([v.paused, v.seconds_left]));
+  await timer('alice', g, 'pause');
+  v = (await timer('alice', g, 'add', 30)).game;
+  if (v.seconds_left !== frozen + 30) throw new Error(`pause + 30 s: ${v.seconds_left}`);
+  await submit('bob', g, 1);
+  v = (await timer('alice', g, 'resume')).game;
+  if (v.paused || !v.deadline_at || Math.abs(v.seconds_left - (frozen + 30)) > 3) throw new Error(`reprise: ${v.seconds_left}`);
+  await backdate(g, { deadline: true });
+  await expectErr('PHASE_CLOSED', () => submit('chloe', g, 1));
+  v = (await timer('alice', g, 'add', 60)).game;
+  if (v.status !== 'drawing' || !(v.seconds_left > 55 && v.seconds_left <= 60)) throw new Error(`temps écoulé rouvert: ${v.seconds_left}`);
+  await submit('chloe', g, 1);
+  v = (await timer('alice', g, 'add', 60)).game;
+  if (!(v.seconds_left > 110)) throw new Error('le temps doit s\'ajouter à ce qui reste');
+  await rpc('alice', 'impro_host_step', [g.id, 'drawing']);
+  await rpc('alice', 'impro_host_step', [g.id, 'reveal']);
+  await timer('alice', g, 'pause');
+  await timer('alice', g, 'resume');
+  await expectErr('NOT_LIVE', async () => { const a = await lobby('async', 'dan', ['eve', 'fay']); await timer('dan', a, 'pause'); });
+});
+await check('lecture par révision: renvoie la vue si elle a changé, sinon seulement l\'horloge', async () => {
+  const g = await lobby('live', 'alice', ['bob', 'chloe'], { total: 2 });
+  await rpc('alice', 'impro_host_step', [g.id, 'lobby']);
+  const a = await rpc('bob', 'impro_poll', [g.id, null, false]);
+  const same = await rpc('bob', 'impro_poll', [g.id, a.rev, false]);
+  if (same.unchanged !== true || same.rev !== a.rev || !same.server_now || 'players' in same) throw new Error(JSON.stringify(same));
+  await submit('chloe', g, 1);
+  const b = await rpc('bob', 'impro_poll', [g.id, a.rev, false]);
+  if (b.unchanged || b.rev <= a.rev || b.counts.submitted !== 1) throw new Error('changement non détecté');
+  await expectErr('GAME_NOT_FOUND', () => rpc('zoe', 'impro_poll', [g.id, null, false]));
+  await expectErr('GAME_NOT_FOUND', () => rpc('bob', 'impro_poll', [g.id, null, true]));
+  await rpc('zoe', 'impro_display_join', [g.display]);
+  const d = await rpc('zoe', 'impro_poll', [g.id, null, true]);
+  if (d.role !== 'display' || d.display_token !== null || d.my_proposal !== null) throw new Error('vue publique incorrecte');
 });
 
 for (const r of results) console.log(r);

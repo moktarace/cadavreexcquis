@@ -24,6 +24,14 @@ describe('routeur par hash', () => {
     ['#/lab/survivor/invite/abc123', { name: 'survivor', invite: 'abc123' }],
     ['#/lab/survivor/invite', { name: 'survivor' }],
     ['#/lab/survivor/autre/abc', { name: 'survivor' }],
+    ['#/lab/cases-impro', { name: 'impro', screen: 'home' }],
+    ['#/lab/cases-impro/join/abc123', { name: 'impro', screen: 'join', arg: 'abc123' }],
+    ['#/lab/cases-impro/game/7f3a-12', { name: 'impro', screen: 'game', arg: '7f3a-12' }],
+    ['#/lab/cases-impro/host/g1', { name: 'impro', screen: 'host', arg: 'g1' }],
+    ['#/lab/cases-impro/display/tok_9', { name: 'impro', screen: 'display', arg: 'tok_9' }],
+    ['#/lab/cases-impro/join', { name: 'impro', screen: 'home' }],
+    ['#/lab/cases-impro/inconnu/abc', { name: 'impro', screen: 'home' }],
+    ['#/lab/cases-impro/host/<script>', { name: 'impro', screen: 'home' }],
   ])('analyse %s', (hash, route) => {
     expect(parseHash(hash)).toEqual(route);
   });
@@ -56,6 +64,9 @@ describe('routeur par hash', () => {
       { name: 'finished', id: 'f2' },
       { name: 'survivor' },
       { name: 'survivor', invite: 'a1b2' },
+      { name: 'impro', screen: 'home' },
+      { name: 'impro', screen: 'display', arg: 'abc' },
+      { name: 'impro', screen: 'host', arg: 'g-1' },
     ];
     for (const r of routes) expect(parseHash(hrefOf(r))).toEqual(r);
   });

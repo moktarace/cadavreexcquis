@@ -18,7 +18,12 @@ export type Route =
   | { name: 'settings' }
   | { name: 'admin' }
   /** Laboratoire (#/lab/survivor): hors navigation, accessible par URL directe seulement. */
-  | { name: 'survivor'; invite?: string };
+  | { name: 'survivor'; invite?: string }
+  /** Laboratoire (#/lab/cases-impro): accueil, invitation, partie, régie ou écran de diffusion (le jeton va dans `arg`). */
+  | { name: 'impro'; screen: ImproScreen; arg?: string };
+
+export type ImproScreen = 'home' | 'join' | 'game' | 'host' | 'display';
+const IMPRO_SCREENS: readonly ImproScreen[] = ['join', 'game', 'host', 'display'];
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -59,6 +64,10 @@ export function parseHash(hash: string): Route {
     case 'admin':
       return { name: 'admin' };
     case 'lab':
+      if (arg === 'cases-impro') {
+        const screen = IMPRO_SCREENS.find((s) => s === sub);
+        return screen && token && ID.test(token) ? { name: 'impro', screen, arg: token } : { name: 'impro', screen: 'home' };
+      }
       if (arg !== 'survivor') return { name: 'home' };
       return sub === 'invite' && token && ID.test(token) ? { name: 'survivor', invite: token } : { name: 'survivor' };
     default:
@@ -82,6 +91,8 @@ export function hrefOf(r: Route): string {
       return r.startId ? `#/play/${r.startId}` : '#/play';
     case 'survivor':
       return r.invite ? `#/lab/survivor/invite/${r.invite}` : '#/lab/survivor';
+    case 'impro':
+      return r.arg ? `#/lab/cases-impro/${r.screen}/${r.arg}` : '#/lab/cases-impro';
     case 'draw':
       return r.parentId ? `#/draw/${r.parentId}` : '#/draw';
     default:

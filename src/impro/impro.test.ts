@@ -22,7 +22,7 @@ vi.mock('../backend/api', () => ({
 }));
 
 const api = await import('./api');
-const SQL = readFileSync(new URL('../../supabase/migrations/0019_impro_engine.sql', import.meta.url), 'utf8');
+const SQL = ['0019_impro_engine.sql', '0020_impro_live_timer.sql'].map((f) => readFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url), 'utf8')).join('\n');
 
 const live = (over: Partial<ImproView> = {}): Pick<ImproView, 'mode' | 'step' | 'position' | 'total_cases' | 'counts'> => ({
   mode: 'live',
