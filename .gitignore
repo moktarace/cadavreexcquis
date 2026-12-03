@@ -9,3 +9,6 @@ supabase/.env.functions
 supabase/schedule.local.sql
 supabase/.temp
 Archive.zip
+
+*.dump
+backups/

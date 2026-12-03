@@ -23,7 +23,12 @@
     "db:impro-concurrency": "node scripts/check-impro-concurrency.mjs",
     "push:setup": "node scripts/push-setup.mjs",
     "mimo:sheet": "vite-node scripts/mimo-sheet.ts",
-    "db:core": "node scripts/check-core.mjs"
+    "db:core": "node scripts/check-core.mjs",
+    "db:core-concurrency": "node scripts/check-core-concurrency.mjs",
+    "e2e:product": "node scripts/e2e-product.mjs",
+    "e2e:pages": "node scripts/e2e-pages.mjs",
+    "db:reset": "node scripts/reset-db.mjs",
+    "db:reset-check": "node scripts/check-reset.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.0",

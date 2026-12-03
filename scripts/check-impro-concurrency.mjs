@@ -1,8 +1,8 @@
-// Recette de concurrence réelle de Cases Impro (migration 0019): plusieurs connexions PostgreSQL indépendantes.
+// Recette de concurrence réelle de Cases Impro (migrations 0001 à 0006): plusieurs connexions PostgreSQL indépendantes.
 //
-// À lancer UNIQUEMENT sur une base de TEST jetable où 0001 à 0022 sont appliquées. Ce script ne lit jamais .env.local:
+// À lancer UNIQUEMENT sur une base de TEST jetable où les migrations de supabase/migrations sont appliquées. Ce script ne lit jamais .env.local:
 //   SURVIVOR_TEST_DB_URL=postgres://... SURVIVOR_TEST_DB_CONFIRM=oui-cest-une-base-de-test node scripts/check-impro-concurrency.mjs
-// Il crée des utilisateurs factices dans auth.users (supprimés à la fin, avec leurs parties et fichiers de test) et arme puis désarme la purge (0021: `enable_expiry_purge`).
+// Il crée des utilisateurs factices dans auth.users (supprimés à la fin, avec leurs parties et fichiers de test) et arme puis désarme la purge (`enable_expiry_purge`).
 import pg from 'pg';
 
 const url = process.env.SURVIVOR_TEST_DB_URL;
@@ -122,7 +122,7 @@ try {
     const purges = await settled(Array.from({ length: 4 }, () => pool.query('select impro_purge_due() r')));
     check(errors(purges).length === 0, `#${i} purges simultanées: ${errors(purges)[0]}`);
     check((await count("select count(*)::int n from storage_deletions where bucket = 'impro' and path like $1", [`%/${l.id}/%`])) === 3, `#${i} fichiers mis en file plusieurs fois ou jamais`);
-    check((await count("select count(*)::int n from purge_log where kind = 'impro_expiry' and status = 'ok' and details ->> 'game' = $1", [l.id])) === 1, `#${i} partie purgée plusieurs fois`);
+    check((await count("select count(*)::int n from purge_log where kind = 'expiry' and status = 'ok' and game_id = $1", [l.id])) === 1, `#${i} partie purgée plusieurs fois`);
     check((await count("select count(*)::int n from impro_proposals where game_id = $1", [l.id])) === 0, `#${i} dessins non supprimés`);
   }
 } finally {
