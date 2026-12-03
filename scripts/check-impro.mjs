@@ -1,0 +1,571 @@
+// Cases Impro: contrôles SQL du moteur (PGlite = vrai moteur Postgres, mais ni Supabase, ni Storage, ni connexions concurrentes).
+import { boot } from './sql-harness.mjs';
+
+const { db, as, check, expectErr, results, users } = await boot(['alice', 'bob', 'chloe', 'dan', 'eve', 'fay', 'zoe']);
+const NAMES = ['alice', 'bob', 'chloe', 'dan', 'eve', 'fay'];
+
+// Appelle une RPC en tant qu'utilisateur. Le limiteur d'appels est remis à zéro (sauf demande) pour jouer des parties entières vite.
+const rpc = async (u, fn, args = [], keepLimits = false) => {
+  if (!keepLimits) await db.exec('delete from survivor_rate_limits');
+  const ph = args.map((_, i) => `$${i + 1}`).join(',');
+  return (await as(users[u], `select public.${fn}(${ph}) r`, args))[0].r;
+};
+const view = (u, g) => rpc(u, 'impro_get_game', [g]);
+const create = async (u, mode, o = {}) => {
+  const r = await rpc(u, 'impro_create_game', [mode, o.visibility ?? (mode === 'live' ? 'invite' : 'invite'), o.theme ?? 'Un thème de test', o.total ?? 4, o.max ?? null, o.draw ?? null, o.vote ?? null, o.plays ?? true, o.secret ?? false]);
+  return { id: r.game.id, token: r.game.invite_token, display: r.game.display_token };
+};
+const join = (u, g) => rpc(u, 'impro_join', [g.token]);
+const lobby = async (mode, host, others, o = {}) => {
+  const g = await create(host, mode, { max: others.length + 1, ...o });
+  for (const n of others) await join(n, g);
+  return g;
+};
+let seq = 0;
+const upload = async (u, g, sub) => {
+  const path = `${users[u]}/${g.id ?? g}/${sub}.png`;
+  await as(users[u], `insert into storage.objects(bucket_id, name, owner, metadata) values ('impro', $1, $2, '{"size":1000,"mimetype":"image/png"}')`, [path, users[u]]);
+  return path;
+};
+const submit = async (u, g, pos) => {
+  const sub = crypto.randomUUID();
+  const path = await upload(u, g, sub);
+  seq++;
+  return rpc(u, 'impro_submit_proposal', [g.id ?? g, pos, sub, path]);
+};
+const pid = async (g, pos, author) => (await db.query('select id from impro_proposals where game_id = $1 and position = $2 and author_id = $3', [g.id, pos, users[author]])).rows[0]?.id;
+const vote = async (u, g, pos, author) => rpc(u, 'impro_vote', [g.id, pos, await pid(g, pos, author)]);
+const raw = async (sql, params) => (await db.query(sql, params)).rows;
+// Remonte le temps d'une partie (le garde-fou normal réinitialise l'activité à chaque mise à jour).
+const backdate = async (g, { deadline = false, activityDays = 0 } = {}) => {
+  await db.exec('alter table impro_games disable trigger impro_games_guard');
+  if (deadline) await db.query("update impro_games set deadline_at = now() - interval '1 second' where id = $1 and deadline_at is not null", [g.id]);
+  if (activityDays) await db.query('update impro_games set last_activity_at = now() - make_interval(days => $2) where id = $1', [g.id, activityDays]);
+  await db.exec('alter table impro_games enable trigger impro_games_guard');
+};
+const cron = async () => (await db.query('select public.impro_advance_due() n')).rows[0].n;
+
+/** Joue une case async: tout le monde dessine; chacun vote pour l'auteur suivant (cercle); renvoie la vue finale de la case. */
+const playRound = async (g, names, pos) => {
+  for (const n of names) await submit(n, g, pos);
+  const v = await view(names[0], g.id);
+  if (v.status === 'voting') {
+    for (let i = 0; i < names.length; i++) await vote(names[i], g, pos, names[(i + 1) % names.length]);
+  }
+  return view(names[0], g.id);
+};
+
+// ───────────── Paramètres, droits fermés ─────────────
+await check('impro_rules: durées centralisées', async () => {
+  const r = await rpc('alice', 'impro_rules');
+  if (r.retention_hours !== 48 || r.reminder_hours !== 24 || r.abandon_days !== 7 || r.empty_rounds_max !== 2) throw new Error(JSON.stringify(r));
+  if (r.live.draw_seconds !== 180 || r.live.vote_seconds !== 60 || r.players.async_min !== 3 || r.players.async_max !== 10) throw new Error(JSON.stringify(r));
+});
+await check('tables fermées: aucune lecture ni écriture directe', async () => {
+  const g = await create('alice', 'live');
+  for (const t of ['impro_games', 'impro_players', 'impro_proposals', 'impro_votes', 'impro_results', 'impro_viewers']) {
+    if ((await as(users.alice, `select * from ${t}`)).length) throw new Error(`${t} lisible`);
+  }
+  if ((await as(users.alice, 'update impro_games set theme = $1 where id = $2 returning id', ['x', g.id])).length) throw new Error('mise à jour directe acceptée');
+  await expectErr('row-level security', () => as(users.alice, `insert into impro_votes(game_id, position, voter_id, proposal_id) values ($1, 1, $2, $3)`, [g.id, users.alice, g.id]));
+  await expectErr('permission denied', () => as(users.alice, 'select impro_view($1, $2)', [g.id, users.alice]));
+  await expectErr('permission denied', () => as(users.alice, 'select impro_advance_due()'));
+  await expectErr('permission denied', () => as(users.alice, 'select impro_close_voting($1)', [g.id]));
+  if ((await as(null, 'select * from impro_games')).length) throw new Error('anon lit les parties');
+});
+
+await check('contrat: la vue JSON expose exactement les champs attendus par le client (src/impro/types.ts)', async () => {
+  const g = await lobby('async', 'alice', ['bob', 'chloe']);
+  await submit('alice', g, 1); await submit('bob', g, 1); await submit('chloe', g, 1);
+  const v = await view('alice', g.id);
+  const keys = 'id mode status step visibility theme theme_secret total_cases position min_players max_players draw_seconds vote_seconds host_plays host deadline_at paused seconds_left server_now rev role is_host is_player my_action invite_token display_token counts players proposals cases my_proposal my_vote created_at finished_at expires_at purged_at ended_reason'.split(' ');
+  if (Object.keys(v).sort().join() !== [...keys].sort().join()) throw new Error(`écart: ${Object.keys(v).filter((k) => !keys.includes(k))} / ${keys.filter((k) => !(k in v))}`);
+  const pk = 'id position label image_path mine author votes selected'.split(' ');
+  if (Object.keys(v.proposals[0]).sort().join() !== [...pk].sort().join()) throw new Error(`proposition: ${Object.keys(v.proposals[0])}`);
+  const pl = 'seat nickname status is_host is_me done'.split(' ');
+  if (Object.keys(v.players[0]).sort().join() !== [...pl].sort().join()) throw new Error(`joueur: ${Object.keys(v.players[0])}`);
+});
+
+// ───────────── Création et lobby ─────────────
+await check('création async: valeurs par défaut (4 joueurs, 4 cases, 24 h, 24 h), le créateur joue', async () => {
+  const r = await rpc('alice', 'impro_create_game', ['async', 'invite', null, 4, null, null, null, true, false]);
+  const v = r.game;
+  if (v.max_players !== 4 || v.total_cases !== 4 || v.draw_seconds !== 86400 || v.vote_seconds !== 86400 || v.status !== 'lobby' || v.min_players !== 3) throw new Error(JSON.stringify(v));
+  if (!v.theme || v.players.length !== 1 || !v.is_host || !v.display_token) throw new Error(JSON.stringify(v));
+});
+await check('création live: valeurs par défaut (3 min, 1 min), animateur non joueur possible', async () => {
+  const r = await rpc('alice', 'impro_create_game', ['live', 'invite', 'Les pirates', 4, null, null, null, false, false]);
+  const v = r.game;
+  if (v.draw_seconds !== 180 || v.vote_seconds !== 60 || v.theme !== 'Les pirates' || v.players.length !== 0 || v.host_plays) throw new Error(JSON.stringify(v));
+});
+await check('configuration invalide refusée', async () => {
+  const bad = [['async', 'invite', null, 1, null, null, null, true, false], ['async', 'invite', null, 4, 2, null, null, true, false],
+    ['async', 'invite', null, 4, 11, null, null, true, false], ['async', 'invite', null, 4, 4, 5 * 3600, null, true, false],
+    ['live', 'open', null, 4, null, null, null, true, false], ['live', 'invite', null, 4, null, 10, null, true, false],
+    ['live', 'invite', null, 17, null, null, null, true, false], ['solo', 'invite', null, 4, null, null, null, true, false]];
+  for (const a of bad) {
+    try { await rpc('alice', 'impro_create_game', a); } catch (e) { if (/INVALID_/.test(e.message)) continue; throw e; }
+    throw new Error(`accepté: ${JSON.stringify(a)}`);
+  }
+  await rpc('alice', 'impro_create_game', ['async', 'invite', null, 8, 6, 12 * 3600, 48 * 3600, true, false]);
+  await rpc('alice', 'impro_create_game', ['async', 'open', null, 16, 10, null, null, true, false]);
+});
+await check('limiteur: au plus 8 créations par heure et par joueur', async () => {
+  await db.exec('delete from survivor_rate_limits');
+  await expectErr('RATE_LIMITED', async () => { for (let i = 0; i < 9; i++) await rpc('fay', 'impro_create_game', ['live', 'invite', null, 4, null, null, null, true, false], true); });
+});
+await check('lobby: invitation, aperçu, places, doublons, départ', async () => {
+  const g = await create('alice', 'async', { max: 4 });
+  const peek = await rpc('bob', 'impro_peek_invite', [g.token]);
+  if (peek.mode !== 'async' || !peek.joinable || peek.players !== 1 || peek.from === undefined || 'invite_token' in peek) throw new Error(JSON.stringify(peek));
+  await expectErr('INVITE_NOT_FOUND', () => rpc('bob', 'impro_peek_invite', ['inconnu']));
+  await expectErr('INVITE_NOT_FOUND', () => rpc('bob', 'impro_join', ['inconnu']));
+  await join('bob', g); await join('bob', g);
+  if ((await view('alice', g.id)).players.length !== 2) throw new Error('2 joueurs attendus');
+  await expectErr('NOT_ENOUGH_PLAYERS', () => rpc('alice', 'impro_start', [g.id]));
+  await expectErr('GAME_NOT_FOUND', () => rpc('bob', 'impro_start', [g.id]));
+  await join('chloe', g);
+  await join('dan', g);
+  const v = await view('alice', g.id);
+  if (v.status !== 'drawing' || v.position !== 1) throw new Error(`partie pleine non lancée: ${v.status}`);
+  await expectErr('GAME_NOT_OPEN', () => join('eve', g));
+});
+await check('lobby: quitter libère la place; le créateur async ne peut que annuler', async () => {
+  const g = await create('alice', 'async', { max: 3 });
+  await join('bob', g);
+  await rpc('bob', 'impro_leave', [g.id]);
+  if ((await view('alice', g.id)).players.length !== 1) throw new Error('place non libérée');
+  await expectErr('HOST_CANNOT_LEAVE', () => rpc('alice', 'impro_leave', [g.id]));
+  await join('bob', g);
+  const c = await rpc('alice', 'impro_cancel', [g.id]);
+  if (c.game.status !== 'abandoned' || c.game.ended_reason !== 'cancelled') throw new Error(JSON.stringify(c.game));
+  await rpc('alice', 'impro_cancel', [g.id]);
+  await expectErr('GAME_NOT_OPEN', () => join('chloe', g));
+});
+await check('partie privée isolée: un tiers ne voit, ne vote, ne dessine rien', async () => {
+  const g = await lobby('async', 'alice', ['bob', 'chloe']);
+  await expectErr('GAME_NOT_FOUND', () => view('zoe', g.id));
+  await expectErr('GAME_NOT_FOUND', () => rpc('zoe', 'impro_get_display', [g.id]));
+  await expectErr('GAME_NOT_FOUND', () => rpc('zoe', 'impro_leave', [g.id]));
+  await expectErr('GAME_NOT_FOUND', () => rpc('zoe', 'impro_host_step', [g.id, 'lobby']));
+  await expectErr('GAME_NOT_FOUND', () => rpc('zoe', 'impro_cancel', [g.id]));
+  await expectErr('GAME_NOT_FOUND', () => rpc('zoe', 'impro_update_config', [g.id, 'x']));
+  if ((await as(users.zoe, 'select * from impro_my_games()')).length) throw new Error('liste de zoe non vide');
+});
+await check('configuration modifiable au lobby seulement', async () => {
+  const g = await create('alice', 'live', { max: 6 });
+  const u = await rpc('alice', 'impro_update_config', [g.id, 'Nouveau thème', 8, 5, 120, 45, false, true]);
+  if (u.game.theme !== 'Nouveau thème' || u.game.total_cases !== 8 || u.game.max_players !== 5 || u.game.draw_seconds !== 120 || u.game.host_plays || u.game.players.length) throw new Error(JSON.stringify(u.game));
+  await expectErr('INVALID_CONFIG', () => rpc('alice', 'impro_update_config', [g.id, null, 3, 5, 5, null, null, null]));
+  await join('bob', g); await join('chloe', g);
+  await rpc('alice', 'impro_start', [g.id]);
+  await expectErr('ILLEGAL_PHASE', () => rpc('alice', 'impro_update_config', [g.id, 'Trop tard']));
+  await expectErr('IMMUTABLE_CONFIG', () => db.query('update impro_games set total_cases = 9 where id = $1', [g.id]));
+});
+await check('thème secret: caché de l\'aperçu et des joueurs tant que le lobby dure', async () => {
+  const g = await create('alice', 'live', { theme: 'Surprise', secret: true });
+  const p = await rpc('bob', 'impro_peek_invite', [g.token]);
+  await join('bob', g);
+  if (p.theme !== null || (await view('bob', g.id)).theme !== null) throw new Error('thème divulgué');
+  if ((await view('alice', g.id)).theme !== 'Surprise') throw new Error('animateur privé de son thème');
+  await join('chloe', g);
+  await rpc('alice', 'impro_start', [g.id]);
+  if ((await view('bob', g.id)).theme !== 'Surprise') throw new Error('thème toujours caché');
+});
+
+// ───────────── Partie asynchrone complète ─────────────
+await check('async: partie de 4 cases, dessin simultané, vote, progression, fin', async () => {
+  const g = await lobby('async', 'alice', ['bob', 'chloe', 'dan'], { total: 4 });
+  const team = ['alice', 'bob', 'chloe', 'dan'];
+  let v = await view('alice', g.id);
+  if (v.status !== 'drawing' || v.position !== 1 || v.my_action !== 'draw' || !v.seconds_left) throw new Error(JSON.stringify(v));
+  // Dessin simultané et secret: personne ne voit la proposition d'un autre avant la révélation.
+  await submit('alice', g, 1);
+  await submit('bob', g, 1);
+  v = await view('chloe', g.id);
+  if (v.proposals.length !== 0 || v.counts.submitted !== 2 || v.my_action !== 'draw' || v.status !== 'drawing') throw new Error(`fuite: ${JSON.stringify(v.proposals)}`);
+  v = await view('alice', g.id);
+  if (v.proposals.length !== 1 || !v.proposals[0].mine || v.my_action !== 'wait' || !v.my_proposal) throw new Error('alice ne retrouve pas son dessin');
+  await submit('chloe', g, 1);
+  await submit('dan', g, 1);
+  // Tout le monde a dessiné: les propositions sont révélées anonymes (lettres), le vote est ouvert.
+  v = await view('chloe', g.id);
+  if (v.status !== 'voting' || v.proposals.length !== 4 || v.my_action !== 'vote') throw new Error(`pas de vote: ${v.status}`);
+  if (v.proposals.some((p) => p.author !== null || p.votes !== null || p.selected !== null || !/^[A-D]$/.test(p.label))) throw new Error('auteurs ou votes dévoilés');
+  if (new Set(v.proposals.map((p) => p.label)).size !== 4) throw new Error('lettres en double');
+  // Chacun vote; le dernier vote clôt le scrutin et ouvre la case suivante, sans variation au rechargement.
+  await vote('alice', g, 1, 'bob'); await vote('bob', g, 1, 'chloe'); await vote('chloe', g, 1, 'bob');
+  v = await view('dan', g.id);
+  if (v.status !== 'voting' || v.cases.length !== 0 || v.counts.voted !== 3) throw new Error('résultat prématuré');
+  await vote('dan', g, 1, 'bob');
+  v = await view('chloe', g.id);
+  if (v.position !== 2 || v.status !== 'drawing' || v.cases.length !== 1 || v.cases[0].author !== 'Joueur' && !v.cases[0].author) throw new Error(JSON.stringify(v.cases));
+  if (v.cases[0].method !== 'majority' || v.cases[0].votes !== 3) throw new Error(JSON.stringify(v.cases[0]));
+  if ((await pid(g, 1, 'bob')) !== v.cases[0].proposal_id) throw new Error('mauvaise case survivante');
+  const again = await view('dan', g.id);
+  if (again.cases[0].proposal_id !== v.cases[0].proposal_id) throw new Error('résultat instable');
+  // Les propositions rejetées restent consultables, avec leurs auteurs, une fois le résultat connu.
+  if (v.proposals.filter((p) => p.position === 1).length !== 4 || v.proposals.some((p) => p.position === 1 && p.author === null)) throw new Error('rejetées indisponibles');
+  for (let pos = 2; pos <= 4; pos++) {
+    v = await playRound(g, team, pos);
+    if (pos < 4 && v.position !== pos + 1) throw new Error(`pas de case ${pos + 1}`);
+  }
+  if (v.status !== 'finished' || v.cases.length !== 4 || v.ended_reason !== 'completed' || v.my_action !== 'done') throw new Error(JSON.stringify({ s: v.status, c: v.cases.length }));
+  const n = (await raw('select count(*)::int n from impro_results where game_id = $1', [g.id]))[0].n;
+  if (n !== 4) throw new Error(`${n} résultats`);
+  // L'auteur d'une case retenue dessine encore au tour suivant (bob a gagné la case 1 et a pu dessiner la 2).
+  if ((await raw('select count(*)::int n from impro_proposals where game_id = $1 and author_id = $2', [g.id, users.bob]))[0].n !== 4) throw new Error('bob exclu');
+  const f = await raw('select extract(epoch from (expires_at - finished_at))::int s from impro_games where id = $1', [g.id]);
+  if (f[0].s !== 48 * 3600) throw new Error(`suppression dans ${f[0].s}s`);
+});
+for (const total of [8, 16]) {
+  await check(`async: partie de ${total} cases`, async () => {
+    const g = await lobby('async', 'alice', ['bob', 'chloe'], { total });
+    let v;
+    for (let pos = 1; pos <= total; pos++) v = await playRound(g, ['alice', 'bob', 'chloe'], pos);
+    if (v.status !== 'finished' || v.cases.length !== total) throw new Error(`${v.status} ${v.cases.length}`);
+  });
+}
+
+// ───────────── Sécurité des envois et des votes ─────────────
+await check('double envoi, rejeu, dessin d\'autrui, chemin invalide', async () => {
+  const g = await lobby('async', 'alice', ['bob', 'chloe']);
+  const sub = crypto.randomUUID();
+  const path = await upload('alice', g, sub);
+  await rpc('alice', 'impro_submit_proposal', [g.id, 1, sub, path]);
+  const dup = await rpc('alice', 'impro_submit_proposal', [g.id, 1, sub, path]);
+  if (dup.outcome !== 'duplicate') throw new Error('rejeu non idempotent');
+  await expectErr('ALREADY_SUBMITTED', async () => { const s = crypto.randomUUID(); await rpc('alice', 'impro_submit_proposal', [g.id, 1, s, await upload('alice', g, s)]); });
+  await expectErr('INVALID_SUBMISSION', () => rpc('bob', 'impro_submit_proposal', [g.id, 1, sub, path]));
+  await expectErr('INVALID_IMAGE', () => rpc('bob', 'impro_submit_proposal', [g.id, 1, crypto.randomUUID(), path]));
+  await expectErr('IMAGE_MISSING', () => rpc('bob', 'impro_submit_proposal', [g.id, 1, ...(() => { const s = crypto.randomUUID(); return [s, `${users.bob}/${g.id}/${s}.png`]; })()]));
+  await expectErr('STALE_POSITION', async () => { const s = crypto.randomUUID(); await rpc('bob', 'impro_submit_proposal', [g.id, 2, s, await upload('bob', g, s)]); });
+  await expectErr('row-level security', () => as(users.bob, `insert into storage.objects(bucket_id, name, owner, metadata) values ('impro', $1, $2, '{"size":1000,"mimetype":"image/png"}')`, [`${users.alice}/${g.id}/${crypto.randomUUID()}.png`, users.bob]));
+  await expectErr('INVALID_IMAGE', async () => {
+    const s = crypto.randomUUID(); const p = `${users.bob}/${g.id}/${s}.png`;
+    await as(users.bob, `insert into storage.objects(bucket_id, name, owner, metadata) values ('impro', $1, $2, '{"size":9999999,"mimetype":"image/png"}')`, [p, users.bob]);
+    await rpc('bob', 'impro_submit_proposal', [g.id, 1, s, p]);
+  });
+});
+await check('vote: pas pour soi, un seul, seulement une proposition révélée, seulement pendant le vote', async () => {
+  const g = await lobby('async', 'alice', ['bob', 'chloe']);
+  await submit('alice', g, 1); await submit('bob', g, 1);
+  await expectErr('PHASE_CLOSED', async () => rpc('alice', 'impro_vote', [g.id, 1, await pid(g, 1, 'bob')]));
+  await submit('chloe', g, 1);
+  await expectErr('OWN_PROPOSAL', () => vote('alice', g, 1, 'alice'));
+  await expectErr('INVALID_PROPOSAL', () => rpc('alice', 'impro_vote', [g.id, 1, crypto.randomUUID()]));
+  await expectErr('GAME_NOT_FOUND', async () => rpc('zoe', 'impro_vote', [g.id, 1, await pid(g, 1, 'bob')]));
+  await expectErr('OWN_PROPOSAL', () => db.query('insert into impro_votes(game_id, position, voter_id, proposal_id) select $1, 1, $2, id from impro_proposals where game_id = $1 and author_id = $2', [g.id, users.alice]));
+  await vote('alice', g, 1, 'bob');
+  if ((await vote('alice', g, 1, 'bob')).outcome !== 'duplicate') throw new Error('rejeu non idempotent');
+  await expectErr('ALREADY_VOTED', () => vote('alice', g, 1, 'chloe'));
+  await expectErr('STALE_POSITION', async () => rpc('bob', 'impro_vote', [g.id, 2, await pid(g, 1, 'chloe')]));
+  await expectErr('immuable', () => db.query("update impro_votes set proposal_id = proposal_id where game_id = $1", [g.id]).catch((e) => { throw new Error(/forbid|immuable|modif/i.test(e.message) ? 'immuable' : e.message); }));
+});
+await check('votes secrets: ni résultat ni décompte détaillé avant la clôture', async () => {
+  const g = await lobby('async', 'alice', ['bob', 'chloe']);
+  for (const n of ['alice', 'bob', 'chloe']) await submit(n, g, 1);
+  await vote('alice', g, 1, 'bob');
+  for (const n of ['alice', 'bob', 'chloe', 'zoe']) {
+    if (n === 'zoe') continue;
+    const v = await view(n, g.id);
+    if (v.proposals.some((p) => p.votes !== null || p.selected !== null) || v.cases.length) throw new Error(`${n} voit le scrutin`);
+    if (v.counts.voted !== 1) throw new Error('décompte attendu: nombre de votes seulement');
+  }
+});
+
+// ───────────── Résultats: égalité, secours, cas limites ─────────────
+await check('égalité: tirage côté serveur, enregistré une seule fois', async () => {
+  const g = await lobby('async', 'alice', ['bob', 'chloe', 'dan']);
+  for (const n of ['alice', 'bob', 'chloe', 'dan']) await submit(n, g, 1);
+  await vote('alice', g, 1, 'bob'); await vote('bob', g, 1, 'alice'); await vote('chloe', g, 1, 'alice'); await vote('dan', g, 1, 'bob');
+  const v = await view('alice', g.id);
+  const c = v.cases[0];
+  if (c.method !== 'tiebreak' || c.votes !== 2) throw new Error(JSON.stringify(c));
+  if (![await pid(g, 1, 'alice'), await pid(g, 1, 'bob')].includes(c.proposal_id)) throw new Error('vainqueur hors des ex æquo');
+  for (let i = 0; i < 5; i++) if ((await view('dan', g.id)).cases[0].proposal_id !== c.proposal_id) throw new Error('résultat variable');
+  await expectErr('IMMUTABLE', () => db.query('update impro_results set proposal_id = proposal_id').catch((e) => { throw new Error(/forbid|immuable|modif/i.test(e.message) ? 'IMMUTABLE' : e.message); }));
+});
+await check('aucun vote à l\'échéance: secours déterministe (proposition A), exécuté par le serveur sans client', async () => {
+  const g = await lobby('async', 'alice', ['bob', 'chloe']);
+  for (const n of ['alice', 'bob', 'chloe']) await submit(n, g, 1);
+  await backdate(g, { deadline: true });
+  if (await cron() < 1) throw new Error('la tâche planifiée n\'a rien fait');
+  const v = await view('alice', g.id);
+  const a = v.proposals.find((p) => p.position === 1 && p.label === 'A');
+  if (v.cases[0].method !== 'fallback' || v.cases[0].proposal_id !== a.id || v.position !== 2) throw new Error(JSON.stringify(v.cases));
+});
+await check('vote partiel à l\'échéance: la majorité des votes exprimés l\'emporte', async () => {
+  const g = await lobby('async', 'alice', ['bob', 'chloe', 'dan']);
+  for (const n of ['alice', 'bob', 'chloe', 'dan']) await submit(n, g, 1);
+  await vote('alice', g, 1, 'dan');
+  await backdate(g, { deadline: true });
+  const v = await view('bob', g.id);
+  if (v.cases[0].method !== 'majority' || v.cases[0].proposal_id !== (await pid(g, 1, 'dan'))) throw new Error(JSON.stringify(v.cases));
+});
+await check('une seule proposition: retenue d\'office, jamais de case vide', async () => {
+  const g = await lobby('async', 'alice', ['bob', 'chloe']);
+  await submit('bob', g, 1);
+  await backdate(g, { deadline: true });
+  const v = await view('alice', g.id);
+  if (v.cases[0]?.method !== 'sole' || v.cases[0].proposal_id !== (await pid(g, 1, 'bob')) || v.position !== 2 || v.status !== 'drawing') throw new Error(JSON.stringify(v));
+});
+await check('aucune proposition: case rejouée, puis partie abandonnée sans case vide', async () => {
+  const g = await lobby('async', 'alice', ['bob', 'chloe']);
+  await backdate(g, { deadline: true });
+  let v = await view('alice', g.id);
+  if (v.position !== 1 || v.status !== 'drawing' || v.cases.length || !(v.seconds_left > 80000)) throw new Error(JSON.stringify(v));
+  await backdate(g, { deadline: true });
+  v = await view('alice', g.id);
+  if (v.status !== 'abandoned' || v.ended_reason !== 'inactive' || v.cases.length) throw new Error(JSON.stringify(v));
+  if ((await raw('select count(*)::int n from impro_results where game_id = $1', [g.id]))[0].n) throw new Error('case vide enregistrée');
+});
+await check('envoi à la fin du délai: refusé proprement, la partie avance', async () => {
+  const g = await lobby('async', 'alice', ['bob', 'chloe']);
+  await submit('alice', g, 1); await submit('bob', g, 1);
+  await backdate(g, { deadline: true });
+  await expectErr('PHASE_CLOSED', () => submit('chloe', g, 1));
+  const v = await view('chloe', g.id);
+  if (v.status !== 'voting' || v.proposals.length !== 2) throw new Error(v.status);
+});
+await check('joueur absent: ne bloque pas la partie, devient absent après deux tours', async () => {
+  const g = await lobby('async', 'alice', ['bob', 'chloe', 'dan']);
+  const three = ['alice', 'bob', 'chloe'];
+  // dan n'ouvre jamais l'application: chaque étape se clôt à l'échéance.
+  const absentRound = async (pos) => {
+    for (const n of three) await submit(n, g, pos);
+    await backdate(g, { deadline: true });
+    for (let i = 0; i < 3; i++) await vote(three[i], g, pos, three[(i + 1) % 3]);
+    await backdate(g, { deadline: true });
+  };
+  await absentRound(1);
+  let v = await view('alice', g.id);
+  if (v.position !== 2) throw new Error(`bloquée à ${v.status} ${v.position}`);
+  await absentRound(2);
+  v = await view('alice', g.id);
+  if (v.players.find((p) => p.seat === 4).status !== 'left') throw new Error('dan toujours actif');
+  v = await playRound(g, three, 3);
+  if (v.position !== 4 || v.status !== 'drawing') throw new Error(`pas d'avance automatique: ${v.position} ${v.status}`);
+  // Un joueur parti revoit la partie (historique, exports) mais n'agit plus.
+  if ((await view('dan', g.id)).my_action !== 'watch') throw new Error('dan peut encore agir');
+  await expectErr('row-level security', () => submit('dan', g, 4));
+  await expectErr('GAME_NOT_OPEN', () => join('dan', g));
+});
+await check('joueur qui quitte en cours de dessin: les autres avancent sans lui', async () => {
+  const g = await lobby('async', 'alice', ['bob', 'chloe', 'dan']);
+  await submit('alice', g, 1); await submit('bob', g, 1); await submit('chloe', g, 1);
+  await rpc('dan', 'impro_leave', [g.id]);
+  const v = await view('alice', g.id);
+  if (v.status !== 'voting' || v.counts.players !== 3) throw new Error(JSON.stringify(v.counts));
+  await rpc('dan', 'impro_leave', [g.id]);
+});
+await check('moins de deux joueurs actifs: partie abandonnée (async)', async () => {
+  const g = await lobby('async', 'alice', ['bob', 'chloe']);
+  await rpc('bob', 'impro_leave', [g.id]);
+  await rpc('chloe', 'impro_leave', [g.id]);
+  const v = await view('alice', g.id);
+  if (v.status !== 'abandoned' || v.ended_reason !== 'no_players') throw new Error(JSON.stringify(v));
+});
+await check('lobby async expiré: abandon (trop peu de joueurs) ou lancement automatique', async () => {
+  const a = await create('alice', 'async', { max: 6 });
+  await join('bob', a);
+  await backdate(a, { deadline: true });
+  const va = await view('alice', a.id);
+  if (va.status !== 'abandoned' || va.ended_reason !== 'not_enough_players') throw new Error(JSON.stringify(va));
+  const b = await create('alice', 'async', { max: 6 });
+  await join('bob', b); await join('chloe', b);
+  await backdate(b, { deadline: true });
+  if ((await view('alice', b.id)).status !== 'drawing') throw new Error('lancement automatique manquant');
+});
+await check('partie abandonnée après 7 jours sans activité (tâche planifiée)', async () => {
+  const a = await lobby('async', 'alice', ['bob', 'chloe']);
+  const l = await create('dan', 'live');
+  await backdate(a, { activityDays: 8 }); await backdate(l, { activityDays: 8 });
+  await cron();
+  for (const [u, g] of [['alice', a], ['dan', l]]) {
+    const v = await view(u, g.id);
+    if (v.status !== 'abandoned' || v.ended_reason !== 'inactive' || !v.expires_at) throw new Error(JSON.stringify(v.status));
+  }
+  const fresh = await lobby('async', 'eve', ['fay', 'bob']);
+  await backdate(fresh, { activityDays: 6 });
+  if ((await view('eve', fresh.id)).status === 'abandoned') throw new Error('abandon prématuré');
+});
+await check('transitions illégales refusées par la base', async () => {
+  const g = await create('alice', 'live');
+  await expectErr('ILLEGAL_TRANSITION', () => db.query("update impro_games set status = 'voting' where id = $1", [g.id]));
+  await rpc('alice', 'impro_cancel', [g.id]);
+  await expectErr('ILLEGAL_TRANSITION', () => db.query("update impro_games set status = 'drawing' where id = $1", [g.id]));
+});
+
+// ───────────── Mode Live: régie, écran de diffusion ─────────────
+await check('live: partie complète pilotée par l\'animateur, étapes, résultat caché puis dévoilé', async () => {
+  const g = await lobby('live', 'alice', ['bob', 'chloe'], { total: 2 });
+  await expectErr('GAME_NOT_FOUND', () => rpc('bob', 'impro_host_step', [g.id, 'lobby']));
+  await rpc('alice', 'impro_host_step', [g.id, 'lobby']);
+  let v = await view('bob', g.id);
+  if (v.status !== 'drawing' || v.position !== 1) throw new Error(v.status);
+  for (const n of ['alice', 'bob', 'chloe']) await submit(n, g, 1);
+  v = await view('alice', g.id);
+  if (v.status !== 'drawing' || v.counts.submitted !== 3) throw new Error('le live ne doit jamais avancer seul');
+  await expectErr('PHASE_CLOSED', () => vote('alice', g, 1, 'bob'));
+  await rpc('alice', 'impro_host_step', [g.id, 'drawing', 1]);
+  await expectErr('STALE_STEP', () => rpc('alice', 'impro_host_step', [g.id, 'drawing', 1]));
+  v = await view('bob', g.id);
+  if (v.status !== 'reveal' || v.proposals.length !== 3 || v.proposals.some((p) => p.author !== null)) throw new Error('révélation incorrecte');
+  await expectErr('PHASE_CLOSED', () => vote('bob', g, 1, 'chloe'));
+  await rpc('alice', 'impro_host_step', [g.id, 'reveal']);
+  await vote('alice', g, 1, 'bob'); await vote('bob', g, 1, 'chloe'); await vote('chloe', g, 1, 'bob');
+  v = await view('alice', g.id);
+  if (v.status !== 'voting' || v.counts.voted !== 3) throw new Error('le vote ne doit pas se clore seul en live');
+  await rpc('alice', 'impro_host_step', [g.id, 'voting']);
+  v = await view('chloe', g.id);
+  if (v.step !== 'result_hidden' || v.cases.length || v.proposals.some((p) => p.votes !== null || p.selected !== null || p.author !== null)) throw new Error('résultat divulgué avant la révélation');
+  await rpc('alice', 'impro_host_step', [g.id, 'result_hidden']);
+  v = await view('chloe', g.id);
+  if (v.step !== 'result' || v.cases.length !== 1 || v.cases[0].votes !== 2 || v.cases[0].proposal_id !== (await pid(g, 1, 'bob'))) throw new Error(JSON.stringify(v.cases));
+  await rpc('alice', 'impro_host_step', [g.id, 'result']);
+  v = await view('chloe', g.id);
+  if (v.position !== 2 || v.status !== 'drawing') throw new Error(v.status);
+  for (const n of ['alice', 'bob', 'chloe']) await submit(n, g, 2);
+  for (const s of ['drawing', 'reveal', 'voting', 'result_hidden', 'result']) await (s === 'reveal' ? (async () => { await rpc('alice', 'impro_host_step', [g.id, s]); for (const [a, b] of [['alice', 'chloe'], ['bob', 'chloe'], ['chloe', 'alice']]) await vote(a, g, 2, b); })() : rpc('alice', 'impro_host_step', [g.id, s]));
+  v = await view('bob', g.id);
+  if (v.status !== 'finished' || v.cases.length !== 2 || !v.expires_at) throw new Error(JSON.stringify({ s: v.status, c: v.cases.length }));
+  await expectErr('ILLEGAL_PHASE', () => rpc('alice', 'impro_host_step', [g.id, 'finished']));
+});
+await check('live: animateur non joueur ni votant; les joueurs gardent chacun une voix', async () => {
+  const g = await create('alice', 'live', { plays: false, total: 2 });
+  await join('bob', g); await join('chloe', g);
+  await expectErr('HOST_NOT_PLAYING', () => join('alice', g));
+  await rpc('alice', 'impro_host_step', [g.id, 'lobby']);
+  await expectErr('row-level security', () => submit('alice', g, 1));
+  await expectErr('NOT_A_PLAYER', () => rpc('alice', 'impro_submit_proposal', [g.id, 1, ...(() => { const s = crypto.randomUUID(); return [s, `${users.alice}/${g.id}/${s}.png`]; })()]));
+  await submit('bob', g, 1); await submit('chloe', g, 1);
+  await rpc('alice', 'impro_host_step', [g.id, 'drawing']);
+  await rpc('alice', 'impro_host_step', [g.id, 'reveal']);
+  await expectErr('NOT_A_PLAYER', () => vote('alice', g, 1, 'bob'));
+  const v = await view('alice', g.id);
+  if (v.my_action !== 'watch' || v.players.length !== 2 || !v.is_host) throw new Error(JSON.stringify(v.my_action));
+  await vote('bob', g, 1, 'chloe'); await vote('chloe', g, 1, 'bob');
+  await rpc('alice', 'impro_host_step', [g.id, 'voting']);
+  if ((await view('alice', g.id)).counts.voted !== 2) throw new Error('2 voix attendues');
+});
+await check('live: le minuteur borne les envois sans changer d\'étape; reconnexion et rechargement', async () => {
+  const g = await lobby('live', 'alice', ['bob', 'chloe'], { draw: 60 });
+  await rpc('alice', 'impro_host_step', [g.id, 'lobby']);
+  await submit('bob', g, 1);
+  await db.exec('alter table impro_games disable trigger impro_games_guard');
+  await db.query("update impro_games set deadline_at = now() - interval '10 seconds' where id = $1", [g.id]);
+  await db.exec('alter table impro_games enable trigger impro_games_guard');
+  await expectErr('PHASE_CLOSED', () => submit('chloe', g, 1));
+  let v = await view('chloe', g.id);
+  if (v.status !== 'drawing' || v.seconds_left !== 0) throw new Error('le temps écoulé ne doit pas changer d\'étape');
+  const before = (await view('bob', g.id)).rev;
+  v = await view('bob', g.id);
+  if (v.my_action !== 'wait' || !v.my_proposal || v.rev !== before) throw new Error('reconnexion: état non retrouvé');
+  const host = await view('alice', g.id);
+  if (host.counts.submitted !== 1 || host.players.filter((p) => p.done).length !== 1) throw new Error('régie rechargée: état incorrect');
+  await rpc('alice', 'impro_host_step', [g.id, 'drawing']);
+  if ((await view('alice', g.id)).status !== 'result_hidden' && (await view('alice', g.id)).status !== 'result') throw new Error('une seule proposition: retenue d\'office');
+});
+await check('live: la révélation avec zéro proposition rejoue la case', async () => {
+  const g = await lobby('live', 'alice', ['bob'], { total: 2 });
+  await rpc('alice', 'impro_host_step', [g.id, 'lobby']);
+  await rpc('alice', 'impro_host_step', [g.id, 'drawing']);
+  const v = await view('alice', g.id);
+  if (v.status !== 'drawing' || v.position !== 1 || v.cases.length) throw new Error(v.status);
+});
+await check('live: lancement refusé sans assez de joueurs; annulation par l\'animateur', async () => {
+  const g = await create('alice', 'live', { plays: true });
+  await expectErr('NOT_ENOUGH_PLAYERS', () => rpc('alice', 'impro_host_step', [g.id, 'lobby']));
+  await join('bob', g);
+  await rpc('alice', 'impro_host_step', [g.id, 'lobby']);
+  await expectErr('NOT_LIVE', async () => { const a = await lobby('async', 'chloe', ['dan', 'eve']); await rpc('chloe', 'impro_host_step', [a.id, 'drawing']); });
+  const c = await rpc('alice', 'impro_cancel', [g.id]);
+  if (c.game.status !== 'abandoned' || !c.game.expires_at) throw new Error(JSON.stringify(c.game));
+});
+await check('live: joueur retardataire accepté en cours de partie, une place par joueur', async () => {
+  const g = await create('alice', 'live', { max: 3 });
+  await join('bob', g);
+  await rpc('alice', 'impro_host_step', [g.id, 'lobby']);
+  await join('chloe', g);
+  await expectErr('GAME_FULL', () => join('dan', g));
+  await rpc('chloe', 'impro_leave', [g.id]);
+  await join('dan', g);
+  await expectErr('GAME_FULL', () => join('chloe', g));
+});
+await check('écran de diffusion: lecture publique seule, aucune donnée privée ni commande', async () => {
+  const g = await lobby('live', 'alice', ['bob', 'chloe'], { total: 2 });
+  await expectErr('GAME_NOT_FOUND', () => rpc('zoe', 'impro_display_join', [g.token]));
+  await expectErr('GAME_NOT_FOUND', () => rpc('zoe', 'impro_get_display', [g.id]));
+  const hv = await view('alice', g.id);
+  if (hv.display_token !== g.display || (await view('bob', g.id)).display_token !== null) throw new Error('jeton d\'affichage exposé aux joueurs');
+  await rpc('alice', 'impro_host_step', [g.id, 'lobby']);
+  const d = await rpc('zoe', 'impro_display_join', [g.display]);
+  if (d.role !== 'display' || d.display_token !== null || d.my_proposal !== null || d.is_host || d.is_player || d.my_action !== 'watch') throw new Error(JSON.stringify(d.role));
+  await expectErr('GAME_NOT_FOUND', () => rpc('zoe', 'impro_host_step', [g.id, 'drawing']));
+  await expectErr('GAME_NOT_FOUND', () => rpc('zoe', 'impro_cancel', [g.id]));
+  await expectErr('row-level security', () => submit('zoe', g, 1));
+  await submit('bob', g, 1); await submit('chloe', g, 1);
+  await rpc('alice', 'impro_host_step', [g.id, 'drawing']); await rpc('alice', 'impro_host_step', [g.id, 'reveal']);
+  await expectErr('NOT_A_PLAYER', () => vote('zoe', g, 1, 'bob'));
+  let p = await rpc('zoe', 'impro_get_display', [g.id]);
+  if (p.proposals.length !== 2 || p.proposals.some((x) => x.mine || x.author !== null)) throw new Error('écran: propositions incorrectes');
+  // Le jeton d'invitation ne donne pas accès à l'affichage (ni l'inverse à la régie).
+  await expectErr('GAME_NOT_FOUND', () => rpc('eve', 'impro_display_join', [g.token]));
+  // Même un écran n'apprend jamais le résultat avant sa révélation.
+  await vote('bob', g, 1, 'chloe'); await vote('chloe', g, 1, 'chloe').catch(() => undefined);
+  p = await rpc('zoe', 'impro_get_display', [g.id]);
+  if (p.cases.length || p.proposals.some((x) => x.votes !== null)) throw new Error('écran: scrutin divulgué');
+});
+await check('écran de diffusion: nombre d\'écrans borné', async () => {
+  const g = await create('alice', 'live');
+  const extras = [];
+  for (let i = 0; i < 20; i++) { const [{ id }] = (await db.query('insert into auth.users default values returning id')).rows; extras.push(id); }
+  for (const id of extras) await db.query('insert into impro_viewers(game_id, user_id) values ($1, $2)', [g.id, id]);
+  await expectErr('TOO_MANY_VIEWERS', () => rpc('zoe', 'impro_display_join', [g.display]));
+});
+
+// ───────────── Stockage: lecture et dépôt ─────────────
+await check('stockage: pas de lecture prématurée, lecture après révélation, dépôt réservé aux joueurs en phase de dessin', async () => {
+  const g = await lobby('live', 'alice', ['bob', 'chloe'], { total: 2 });
+  await expectErr('row-level security', () => as(users.zoe, `insert into storage.objects(bucket_id, name, owner, metadata) values ('impro', $1, $2, '{"size":1000,"mimetype":"image/png"}')`, [`${users.zoe}/${g.id}/${crypto.randomUUID()}.png`, users.zoe]));
+  await expectErr('row-level security', () => upload('bob', g, crypto.randomUUID()));
+  await rpc('alice', 'impro_host_step', [g.id, 'lobby']);
+  await submit('alice', g, 1); await submit('bob', g, 1);
+  const names = async (u) => (await as(users[u], "select name from storage.objects where bucket_id = 'impro' and name like $1", [`%/${g.id}/%`])).map((r) => r.name);
+  const seen = [(await names('bob')).length, (await names('chloe')).length, (await names('zoe')).length];
+  if (seen.join() !== '1,0,0') throw new Error(`lecture prématurée: ${seen}`);
+  await rpc('alice', 'impro_host_step', [g.id, 'drawing']);
+  if ((await names('chloe')).length !== 2) throw new Error('propositions révélées illisibles');
+  if ((await names('zoe')).length !== 0) throw new Error('tiers lit les images');
+  const d = await rpc('zoe', 'impro_display_join', [g.display]);
+  if ((await names('zoe')).length !== 2 || !d) throw new Error('l\'écran ne lit pas les propositions révélées');
+  await expectErr('row-level security', () => upload('chloe', g, crypto.randomUUID()));
+  await expectErr('row-level security', () => as(users.bob, "update storage.objects set name = name || 'x' where bucket_id = 'impro'").then((r) => { if (!r.length) throw new Error('row-level security'); }));
+  await as(users.bob, "delete from storage.objects where bucket_id = 'impro'");
+  if ((await raw("select count(*)::int n from storage.objects where bucket_id = 'impro' and name like $1", [`${users.alice}/${g.id}/%`]))[0].n !== 1) throw new Error('un client a supprimé un dessin d\'autrui');
+});
+
+// ───────────── Mes parties, listes, isolation avec Survivor ─────────────
+await check('mes parties: parties jouées ou animées, jamais celles des autres', async () => {
+  for (const u of ['alice', 'zoe']) {
+    const rows = (await as(users[u], 'select * from impro_my_games()')).map((r) => r.impro_my_games);
+    for (const r of rows) {
+      const ok = await raw('select 1 from impro_games g where g.id = $1 and (g.host_id = $2 or exists (select 1 from impro_players p where p.game_id = g.id and p.user_id = $2))', [r.id, users[u]]);
+      if (!ok.length) throw new Error(`${u} voit la partie d'un autre`);
+    }
+    if (u === 'alice' && !rows.length) throw new Error('liste vide');
+  }
+});
+await check('isolation: Cases Impro ne touche ni Survivor ni le jeu classique', async () => {
+  const [{ n }] = await raw("select count(*)::int n from survivor_games");
+  const [{ c }] = await raw("select count(*)::int c from contributions");
+  if (n !== 0 || c !== 0) throw new Error(`${n} parties Survivor, ${c} contributions créées`);
+  const b = await raw("select id from storage.buckets order by id");
+  if (!b.some((x) => x.id === 'impro') || !b.some((x) => x.id === 'survivor')) throw new Error('buckets');
+});
+
+for (const r of results) console.log(r);
+const fails = results.filter((r) => r.startsWith('FAIL')).length;
+console.log(`\n${results.length - fails} PASS / ${fails} FAIL`);
+process.exit(fails ? 1 : 0);

@@ -1,0 +1,110 @@
+// Recette de concurrence réelle de Cases Impro (migration 0019): plusieurs connexions PostgreSQL indépendantes.
+//
+// À lancer UNIQUEMENT sur une base de TEST jetable où 0001 à 0019 sont appliquées. Ce script ne lit jamais .env.local:
+//   SURVIVOR_TEST_DB_URL=postgres://... SURVIVOR_TEST_DB_CONFIRM=oui-cest-une-base-de-test node scripts/check-impro-concurrency.mjs
+// Il crée des utilisateurs factices dans auth.users (supprimés à la fin, avec leurs parties et fichiers de test).
+import pg from 'pg';
+
+const url = process.env.SURVIVOR_TEST_DB_URL;
+if (!url || process.env.SURVIVOR_TEST_DB_CONFIRM !== 'oui-cest-une-base-de-test') {
+  console.log('Refus: définir SURVIVOR_TEST_DB_URL (base de test) et SURVIVOR_TEST_DB_CONFIRM=oui-cest-une-base-de-test. Rien n\'a été exécuté.');
+  process.exit(2);
+}
+const ROUNDS = Number(process.env.ROUNDS ?? 10);
+const pool = new pg.Pool({ connectionString: url, max: 12 });
+const users = [];
+const failures = [];
+
+async function newUser() {
+  const id = crypto.randomUUID();
+  await pool.query("insert into auth.users (id, aud, role, instance_id) values ($1, 'authenticated', 'authenticated', '00000000-0000-0000-0000-000000000000')", [id]);
+  users.push(id);
+  return id;
+}
+// Chaque appel = sa propre connexion et sa propre transaction, avec l'identité de l'utilisateur (comme PostgREST).
+async function asUser(uid, sql, params = []) {
+  const c = await pool.connect();
+  try {
+    await c.query('begin');
+    await c.query("select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)", [uid, JSON.stringify({ sub: uid, role: 'authenticated' })]);
+    await c.query('set local role authenticated');
+    const r = await c.query(sql, params);
+    await c.query('commit');
+    return r.rows;
+  } catch (e) {
+    await c.query('rollback').catch(() => undefined);
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+const rpc = (u, fn, args = []) => asUser(u, `select public.${fn}(${args.map((_, i) => `$${i + 1}`).join(',')}) r`, args).then((r) => r[0].r);
+const check = (cond, msg) => { if (!cond) failures.push(msg); };
+const settled = (list) => Promise.allSettled(list);
+const errors = (res) => res.filter((r) => r.status === 'rejected').map((r) => String(r.reason?.message ?? r.reason));
+
+async function lobby(mode, n) {
+  const host = await newUser();
+  const created = await rpc(host, 'impro_create_game', [mode, 'invite', 'Test concurrence', 4, n, null, null, true, false]);
+  const players = [host];
+  for (let i = 1; i < n; i++) { const u = await newUser(); await rpc(u, 'impro_join', [created.game.invite_token]); players.push(u); }
+  return { id: created.game.id, host, players };
+}
+async function submit(u, g, pos) {
+  const sub = crypto.randomUUID();
+  const path = `${u}/${g.id}/${sub}.png`;
+  // Le dépôt réel passe par l'API Storage; ici, on simule l'objet déjà reçu (taille et type vérifiés par la RPC).
+  await pool.query("insert into storage.objects (bucket_id, name, owner, metadata) values ('impro', $1, $2, '{\"size\":1000,\"mimetype\":\"image/png\"}')", [path, u]);
+  return rpc(u, 'impro_submit_proposal', [g.id, pos, sub, path]);
+}
+const proposalOf = async (g, pos, author) => (await pool.query('select id from impro_proposals where game_id = $1 and position = $2 and author_id = $3', [g.id, pos, author])).rows[0]?.id;
+const count = async (sql, p) => (await pool.query(sql, p)).rows[0].n;
+
+try {
+  for (let i = 0; i < ROUNDS; i++) {
+    // 1. Soumissions simultanées de tous les joueurs (async): une seule transition vers le vote, aucun envoi perdu.
+    const g = await lobby('async', 4);
+    const subs = await settled(g.players.map((u) => submit(u, g, 1)));
+    check(errors(subs).length === 0, `#${i} envois simultanés: ${errors(subs)[0]}`);
+    const v1 = await rpc(g.host, 'impro_get_game', [g.id]);
+    check(v1.status === 'voting' && v1.counts.proposals === 4, `#${i} après 4 envois: ${v1.status} / ${v1.counts.proposals} propositions`);
+    check(new Set(v1.proposals.map((p) => p.label)).size === 4, `#${i} lettres en double`);
+
+    // 2. Votes simultanés (dont des doubles votes du même joueur): un seul résultat, une voix par joueur.
+    const props = await Promise.all(g.players.map((u, k) => proposalOf(g, 1, g.players[(k + 1) % 4])));
+    const votes = await settled([...g.players.map((u, k) => rpc(u, 'impro_vote', [g.id, 1, props[k]])), rpc(g.players[0], 'impro_vote', [g.id, 1, props[0]]), rpc(g.players[0], 'impro_vote', [g.id, 1, props[0]])]);
+    const bad = errors(votes).filter((m) => !/PHASE_CLOSED|STALE_POSITION/.test(m));
+    check(bad.length === 0, `#${i} votes simultanés: ${bad[0]}`);
+    check((await count('select count(*)::int n from impro_results where game_id = $1 and position = 1', [g.id])) === 1, `#${i} résultat enregistré plusieurs fois ou jamais`);
+    check((await count('select count(*)::int n from impro_votes where game_id = $1 and position = 1', [g.id])) <= 4, `#${i} plus d'une voix par joueur`);
+    const v2 = await rpc(g.host, 'impro_get_game', [g.id]);
+    check(v2.position === 2 && v2.status === 'drawing', `#${i} la case suivante n'a pas démarré: ${v2.status} ${v2.position}`);
+
+    // 3. Lecture et avance planifiée concurrentes pendant une échéance: aucune double transition.
+    await pool.query('alter table impro_games disable trigger impro_games_guard');
+    await pool.query("update impro_games set deadline_at = now() - interval '1 second' where id = $1", [g.id]);
+    await pool.query('alter table impro_games enable trigger impro_games_guard');
+    const ticks = await settled([...g.players.map((u) => rpc(u, 'impro_get_game', [g.id])), pool.query('select impro_advance_due()'), pool.query('select impro_advance_due()')]);
+    check(errors(ticks).length === 0, `#${i} avance concurrente: ${errors(ticks)[0]}`);
+    const v3 = await rpc(g.host, 'impro_get_game', [g.id]);
+    check(v3.position === 2 && ['drawing', 'abandoned'].includes(v3.status), `#${i} échéance appliquée plusieurs fois: ${v3.status} ${v3.position}`);
+
+    // 4. Live: des clics simultanés sur la même étape de régie n'avancent la partie que d'une étape.
+    const l = await lobby('live', 3);
+    await rpc(l.host, 'impro_host_step', [l.id, 'lobby']);
+    for (const u of l.players) await submit(u, l, 1);
+    const steps = await settled(Array.from({ length: 6 }, () => rpc(l.host, 'impro_host_step', [l.id, 'drawing', 1])));
+    check(steps.filter((r) => r.status === 'fulfilled').length === 1, `#${i} ${steps.filter((r) => r.status === 'fulfilled').length} clics de régie acceptés (attendu 1)`);
+    check(errors(steps).every((m) => /STALE_STEP/.test(m)), `#${i} erreur de régie inattendue: ${errors(steps).find((m) => !/STALE_STEP/.test(m))}`);
+    check((await rpc(l.host, 'impro_get_game', [l.id])).status === 'reveal', `#${i} la régie a sauté une étape`);
+  }
+} finally {
+  await pool.query("delete from storage.objects where bucket_id = 'impro' and owner = any($1::uuid[])", [users]).catch(() => undefined);
+  await pool.query('delete from auth.users where id = any($1::uuid[])', [users]).catch(() => undefined);
+  await pool.end();
+}
+if (failures.length) {
+  console.log(`ÉCHEC (${failures.length}):\n- ${failures.join('\n- ')}`);
+  process.exit(1);
+}
+console.log(`OK: ${ROUNDS} rondes (envois, votes, échéances, clics de régie simultanés) sans double transition.`);

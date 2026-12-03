@@ -1,0 +1,92 @@
+import type { ImproAction, ImproStep, ImproView } from './types';
+
+/** Titre court de chaque étape, tel qu'affiché sur les écrans (joueur, régie, diffusion). */
+export const STEP_TITLES: Record<ImproStep, string> = {
+  lobby: 'On attend les dessinateurs',
+  drawing: 'Dessinez la prochaine case',
+  reveal: 'Voici les propositions',
+  voting: 'Votez pour votre case préférée',
+  result_hidden: 'Le vote est clos',
+  result: 'La case survivante',
+  finished: 'La BD est terminée',
+  abandoned: 'Partie interrompue',
+  expired: 'Dessins supprimés',
+};
+
+/** Ce que doit faire un joueur, dit simplement. */
+export const ACTION_TEXTS: Record<ImproAction, string> = {
+  draw: 'Dessiner la prochaine case',
+  vote: 'Voter pour ma case préférée',
+  wait: 'En attente des autres',
+  watch: 'Tu regardes la partie',
+  done: 'Partie terminée',
+};
+
+export interface HostNext {
+  step: ImproStep;
+  /** Verbe de l'action: « Voir les propositions »… */
+  label: string;
+  /** Action sans retour demandant confirmation. */
+  confirm: boolean;
+}
+
+/** Prochaine action de la régie (live): celle que le bouton principal déclenche, ou null quand il n'y en a plus. */
+export function hostNext(v: Pick<ImproView, 'mode' | 'step' | 'position' | 'total_cases' | 'counts'>): HostNext | null {
+  if (v.mode !== 'live') return null;
+  switch (v.step) {
+    case 'lobby':
+      return { step: 'lobby', label: 'Lancer la partie', confirm: false };
+    case 'drawing':
+      return { step: 'drawing', label: 'Voir les propositions', confirm: v.counts.submitted === 0 };
+    case 'reveal':
+      return { step: 'reveal', label: 'Ouvrir les votes', confirm: false };
+    case 'voting':
+      return { step: 'voting', label: 'Clôturer les votes', confirm: false };
+    case 'result_hidden':
+      return { step: 'result_hidden', label: 'Découvrir la case survivante', confirm: false };
+    case 'result':
+      return { step: 'result', label: v.position >= v.total_cases ? 'Afficher la BD finale' : 'Case suivante', confirm: false };
+    default:
+      return null;
+  }
+}
+
+/** Décalage entre l'horloge du serveur et celle de l'appareil (ms): les délais restent justes même si l'appareil est déréglé. */
+export const serverOffset = (v: Pick<ImproView, 'server_now'>, localNow = Date.now()) => Date.parse(v.server_now) - localNow;
+
+/** Secondes restantes (affichage): le serveur reste juge, ceci n'est qu'un chronomètre local aligné sur son horloge. */
+export function secondsLeft(v: Pick<ImproView, 'deadline_at' | 'paused' | 'seconds_left'>, offsetMs: number, localNow = Date.now()): number | null {
+  if (v.paused) return v.seconds_left;
+  if (!v.deadline_at) return null;
+  return Math.max(0, Math.ceil((Date.parse(v.deadline_at) - (localNow + offsetMs)) / 1000));
+}
+
+/** 2:05, 0:09; au-delà d'une heure: 3 h 05. */
+export function clock(seconds: number | null): string {
+  if (seconds === null) return '';
+  const s = Math.max(0, Math.floor(seconds));
+  if (s >= 3600) return `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}`;
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/** Date et heure de suppression des dessins, lisibles. */
+export function deletionNotice(expiresAt: string | null, now = Date.now()): string | null {
+  if (!expiresAt) return null;
+  const t = Date.parse(expiresAt);
+  const when = new Date(t).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  return t <= now ? 'Les dessins vont être supprimés.' : `Les dessins seront supprimés le ${when}. Exporte tes créations avant.`;
+}
+
+/** Lien de partie (base de l'application incluse, compatible GitHub Pages). */
+export function improLink(base: string, kind: 'join' | 'display' | 'game' | 'host', arg: string) {
+  return `${base.replace(/\/$/, '')}/#/lab/cases-impro/${kind}/${arg}`;
+}
+
+/** Texte de situation pour l'accessibilité et les statuts. */
+export function phaseSummary(v: Pick<ImproView, 'step' | 'position' | 'total_cases'>): string {
+  const base = STEP_TITLES[v.step];
+  return v.position > 0 && v.step !== 'finished' && v.step !== 'abandoned' && v.step !== 'expired' ? `Case ${v.position}/${v.total_cases} · ${base}` : base;
+}
+
+/** Peut-on encore exporter (la partie est terminée ou interrompue et les dessins ne sont pas supprimés)? */
+export const canExport = (v: Pick<ImproView, 'status' | 'purged_at' | 'cases'>) => (v.status === 'finished' || v.status === 'abandoned') && !v.purged_at && v.cases.length > 0;
