@@ -87,6 +87,3 @@ export function phaseSummary(v: Pick<ImproView, 'step' | 'position' | 'total_cas
   const base = STEP_TITLES[v.step];
   return v.position > 0 && v.step !== 'finished' && v.step !== 'abandoned' && v.step !== 'expired' ? `Case ${v.position}/${v.total_cases} · ${base}` : base;
 }
-
-/** Peut-on encore exporter (la partie est terminée ou interrompue et les dessins ne sont pas supprimés)? */
-export const canExport = (v: Pick<ImproView, 'status' | 'purged_at' | 'cases'>) => (v.status === 'finished' || v.status === 'abandoned') && !v.purged_at && v.cases.length > 0;

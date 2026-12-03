@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ACTION_TEXTS, STEP_TITLES, canExport, clock, deletionNotice, hostNext, improLink, phaseSummary, secondsLeft, serverOffset } from './steps';
+import { ACTION_TEXTS, STEP_TITLES, clock, deletionNotice, hostNext, improLink, phaseSummary, secondsLeft, serverOffset } from './steps';
 import { improPath, type ImproStep, type ImproView } from './types';
 
 const rpcMock = vi.fn();
@@ -99,13 +99,6 @@ describe('textes et liens', () => {
     expect(improLink('https://x.github.io/app', 'display', 'tok')).toBe('https://x.github.io/app/#/lab/cases-impro/display/tok');
   });
 
-  it('n’autorise l’export qu’aux parties finies dont les dessins existent encore', () => {
-    const c = [{}] as ImproView['cases'];
-    expect(canExport({ status: 'finished', purged_at: null, cases: c })).toBe(true);
-    expect(canExport({ status: 'drawing', purged_at: null, cases: c })).toBe(false);
-    expect(canExport({ status: 'finished', purged_at: '2026-01-01', cases: c })).toBe(false);
-    expect(canExport({ status: 'finished', purged_at: null, cases: [] })).toBe(false);
-  });
 });
 
 describe('contrat avec la base', () => {

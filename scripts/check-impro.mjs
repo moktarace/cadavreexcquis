@@ -612,6 +612,141 @@ await check('lecture par révision: renvoie la vue si elle a changé, sinon seul
   if (d.role !== 'display' || d.display_token !== null || d.my_proposal !== null) throw new Error('vue publique incorrecte');
 });
 
+// ───────────── Chantier C: cycle de vie des dessins ─────────────
+/** Partie async de 2 cases entièrement jouée (3 joueurs), puis date de suppression ramenée à `hours` heures d'ici (négatif: déjà passée). */
+const finished = async (hostName, others, hours = -1) => {
+  const g = await lobby('async', hostName, others, { total: 2 });
+  for (let pos = 1; pos <= 2; pos++) await playRound(g, [hostName, ...others], pos);
+  await db.exec('alter table impro_games disable trigger impro_games_guard');
+  await db.query("update impro_games set expires_at = now() + make_interval(hours => $2) where id = $1", [g.id, hours]);
+  await db.exec('alter table impro_games enable trigger impro_games_guard');
+  return g;
+};
+const purge = async () => (await db.query('select public.impro_purge_due() r')).rows[0].r;
+const queued = async (bucket = 'impro') => (await db.query("select path, reason, deleted_at from storage_deletions where bucket = $1", [bucket])).rows;
+const gameRows = async (g, t) => (await db.query(`select count(*)::int n from ${t} where game_id = $1`, [g.id])).rows[0].n;
+
+let lc1, lc2;
+await check('purge désarmée: rien n\'est supprimé tant qu\'elle n\'est pas armée (comme le jeu classique)', async () => {
+  lc1 = await finished('alice', ['bob', 'chloe']);
+  const r = await purge();
+  if (r.enabled !== false || r.purged !== 0) throw new Error(JSON.stringify(r));
+  if ((await gameRows(lc1, 'impro_proposals')) !== 6 || (await queued()).length) throw new Error('suppression malgré la purge désarmée');
+  if ((await db.query('select impro_queue_orphans() n')).rows[0].n !== 0) throw new Error('orphelins mis en file hors armement');
+});
+await check('purge armée: fichiers mis en file, lignes graphiques supprimées, partie et joueurs conservés', async () => {
+  await db.query('select enable_expiry_purge(true)');
+  await db.query("insert into storage_deletions(bucket, path, reason) values ('survivor', 'u/g/autre.png', 'orphan'), ('previews', 'u/classique.png', 'expiry')");
+  const before = (await queued('survivor')).length + (await queued('previews')).length;
+  const mine = (await db.query('select image_path from impro_proposals where game_id = $1', [lc1.id])).rows.map((r) => r.image_path).sort();
+  const r = await purge();
+  if (r.purged < 1 || r.errors !== 0) throw new Error(JSON.stringify(r));
+  const q = await queued();
+  if (JSON.stringify(q.map((x) => x.path).sort()) !== JSON.stringify(mine) || q.some((x) => x.reason !== 'impro_expiry' || x.deleted_at)) throw new Error(`file: ${q.length} / ${mine.length}`);
+  for (const t of ['impro_proposals', 'impro_votes', 'impro_results']) if (await gameRows(lc1, t)) throw new Error(`${t} non vide`);
+  const [g] = (await db.query('select status, purged_at, stats from impro_games where id = $1', [lc1.id])).rows;
+  if (g.status !== 'expired' || !g.purged_at || g.stats.proposals !== 6 || g.stats.cases !== 2 || g.stats.players !== 3) throw new Error(JSON.stringify(g));
+  if ((await gameRows(lc1, 'impro_players')) !== 3) throw new Error('joueurs supprimés');
+  if ((await queued('survivor')).length + (await queued('previews')).length !== before) throw new Error('le nettoyage a touché un autre bucket');
+  const v = await view('alice', lc1.id);
+  if (v.status !== 'expired' || v.proposals.length || v.cases.length || v.my_proposal) throw new Error('la vue expose encore des dessins');
+});
+await check('après suppression: plus aucune lecture possible, même du propriétaire, ni dépôt, ni liste', async () => {
+  const mineFiles = async (u) => (await as(users[u], "select name from storage.objects where bucket_id = 'impro' and name like $1", [`%/${lc1.id}/%`])).length;
+  // Les fichiers existent encore dans ce faux Storage (c'est l'Edge Function qui les retire): l'API ne doit déjà plus les servir.
+  if ((await raw("select count(*)::int n from storage.objects where bucket_id = 'impro' and name like $1", [`%/${lc1.id}/%`]))[0].n !== 6) throw new Error('fichiers de test absents');
+  for (const u of ['alice', 'bob', 'chloe']) if (await mineFiles(u)) throw new Error(`${u} lit encore ses fichiers`);
+  await expectErr('row-level security', () => upload('bob', lc1, crypto.randomUUID()));
+  const mg = (await as(users.alice, 'select * from impro_my_games()')).map((r) => r.impro_my_games.id);
+  if (mg.includes(lc1.id)) throw new Error('partie purgée toujours listée');
+  await expectErr('row-level security', () => submit('alice', lc1, 2));
+});
+await check('idempotence: relancer la purge ne refait rien et ne duplique rien', async () => {
+  const n = (await queued()).length;
+  const r = await purge();
+  if (r.purged !== 0 || r.errors !== 0 || (await queued()).length !== n) throw new Error(JSON.stringify(r));
+  if ((await db.query("select count(*)::int n from purge_log where kind = 'impro_expiry' and status = 'ok' and details ->> 'game' = $1", [lc1.id])).rows[0].n !== 1) throw new Error('journal dupliqué');
+});
+await check('reprise après échec: la partie en échec reste intacte puis est purgée au passage suivant', async () => {
+  lc2 = await finished('dan', ['eve', 'fay']);
+  await db.exec('create function public.impro_boom() returns trigger language plpgsql as $$ begin raise exception \'PANNE_TEST\'; end $$; create trigger impro_boom before delete on impro_votes for each row execute function public.impro_boom()');
+  const n = (await queued()).length;
+  const r = await purge();
+  if (r.errors !== 1 || r.purged !== 0) throw new Error(JSON.stringify(r));
+  const [g] = (await db.query('select status, purged_at from impro_games where id = $1', [lc2.id])).rows;
+  if (g.status !== 'finished' || g.purged_at || (await gameRows(lc2, 'impro_proposals')) !== 6 || (await queued()).length !== n) throw new Error('état partiellement modifié');
+  const [log] = (await db.query("select error from purge_log where kind = 'impro_expiry' and status = 'error' order by created_at desc limit 1")).rows;
+  if (!/PANNE_TEST/.test(log?.error ?? '')) throw new Error('échec non journalisé');
+  await db.exec('drop trigger impro_boom on impro_votes; drop function public.impro_boom()');
+  const again = await purge();
+  if (again.purged !== 1 || again.errors !== 0 || (await queued()).length !== n + 6) throw new Error(JSON.stringify(again));
+});
+await check('file de suppression: la tâche Storage existante réclame, supprime et confirme les fichiers Cases Impro', async () => {
+  const claimed = (await db.query('select * from claim_storage_deletions(500)')).rows;
+  const mine = claimed.filter((c) => c.bucket === 'impro');
+  if (mine.length !== 12) throw new Error(`${mine.length} fichiers réclamés (12 attendus)`);
+  if (!claimed.some((c) => c.bucket === 'survivor') || !claimed.some((c) => c.bucket === 'previews')) throw new Error('la file des autres jeux a changé');
+  // Équivalent de l'Edge Function `purge`: retrait du Storage puis confirmation.
+  await db.query("delete from storage.objects where bucket_id = 'impro' and name = any($1)", [mine.map((m) => m.path)]);
+  await db.query('select complete_storage_deletions($1)', [mine.map((m) => m.id)]);
+  if ((await db.query("select count(*)::int n from storage.objects where bucket_id = 'impro' and name like any($1)", [[`%/${lc1.id}/%`, `%/${lc2.id}/%`]])).rows[0].n !== 0) throw new Error('fichiers présents');
+  if ((await db.query("select count(*)::int n from storage_deletions where bucket in ('survivor', 'previews') and deleted_at is not null")).rows[0].n !== 0) throw new Error('un autre jeu a été marqué supprimé');
+  if ((await db.query('select count(*)::int n from claim_storage_deletions(500) where bucket = \'impro\'')).rows[0].n !== 0) throw new Error('fichiers réclamés deux fois');
+});
+await check('orphelins: seuls les fichiers Cases Impro jamais rattachés à une proposition, vieux d\'un jour, sont mis en file', async () => {
+  const g = await lobby('async', 'alice', ['bob', 'chloe']);
+  const ok = await upload('alice', g, crypto.randomUUID());
+  await submit('bob', g, 1);
+  const keep = (await raw('select image_path from impro_proposals where game_id = $1', [g.id]))[0].image_path;
+  const young = await upload('chloe', g, crypto.randomUUID());
+  const old = `${users.alice}/${g.id}/${crypto.randomUUID()}.png`;
+  await db.query("insert into storage.objects(bucket_id, name, owner, created_at, metadata) values ('impro', $1, $2, now() - interval '3 days', '{}'), ('impro', $3, $2, now() - interval '3 days', '{}'), ('survivor', $4, $2, now() - interval '3 days', '{}')", [old, users.alice, keep, `${users.alice}/x/${crypto.randomUUID()}.png`]);
+  const n = (await db.query('select impro_queue_orphans() n')).rows[0].n;
+  const paths = (await queued()).filter((q) => q.reason === 'impro_orphan').map((q) => q.path);
+  if (n !== 1 || paths.join() !== old) throw new Error(`${n}: ${paths}`);
+  if (paths.includes(keep) || paths.includes(young) || paths.includes(ok)) throw new Error('fichier utile mis en file');
+  if ((await db.query("select count(*)::int n from storage_deletions where bucket = 'survivor' and reason = 'impro_orphan'")).rows[0].n !== 0) throw new Error('bucket Survivor touché');
+});
+await check('rappel unique environ 24 h avant la suppression, pour les joueurs abonnés seulement', async () => {
+  for (const u of ['alice', 'bob']) await db.query("insert into push_subscriptions(user_id, endpoint, p256dh, auth, social) values ($1, $2, 'k', 'a', true)", [users[u], `https://push.example/${u}`]);
+  const soon = await finished('alice', ['bob', 'chloe'], 23);
+  const later = await finished('alice', ['bob', 'chloe'], 40);
+  const empty = await create('alice', 'async', { max: 5 });
+  await rpc('alice', 'impro_cancel', [empty.id]);
+  await db.exec('alter table impro_games disable trigger impro_games_guard');
+  await db.query("update impro_games set expires_at = now() + interval '10 hours' where id = $1", [empty.id]);
+  await db.exec('alter table impro_games enable trigger impro_games_guard');
+  const n = (await db.query('select impro_enqueue_reminders() n')).rows[0].n;
+  if (n !== 1) throw new Error(`${n} parties rappelées (1 attendue)`);
+  const rows = (await db.query("select user_id, payload, group_key from notifications where kind = 'impro_expiring'")).rows;
+  if (rows.length !== 2 || new Set(rows.map((r) => r.user_id)).size !== 2 || rows.some((r) => r.user_id === users.chloe)) throw new Error(`${rows.length} rappels`);
+  if (!rows.every((r) => r.payload.url === `/#/lab/cases-impro/game/${soon.id}` && r.group_key === `impro:${soon.id}:expiring`)) throw new Error(JSON.stringify(rows[0]));
+  if ((await db.query('select impro_enqueue_reminders() n')).rows[0].n !== 0) throw new Error('rappel répété');
+  const [l] = (await db.query('select reminder_at from impro_games where id = $1', [later.id])).rows;
+  if (l.reminder_at) throw new Error('rappel trop tôt');
+});
+await check('notifications: les types de Cases Impro sont acceptés, un type inconnu reste refusé', async () => {
+  for (const k of ['impro_started', 'impro_draw', 'impro_vote', 'impro_survivor', 'impro_finished', 'impro_expiring', 'continuation']) {
+    await db.query("insert into notifications(user_id, kind, group_key, payload) values ($1, $2, $3, '{}')", [users.dan, k, `t:${k}`]);
+  }
+  await expectErr('violates check constraint', () => db.query("insert into notifications(user_id, kind, group_key, payload) values ($1, 'zzz', 'x', '{}')", [users.dan]));
+  await expectErr('violates check constraint', () => db.query("insert into purge_log(kind, status) values ('zzz', 'ok')"));
+});
+await check('droits: purge, rappels, orphelins et planification réservés au serveur', async () => {
+  for (const f of ['impro_purge_due()', 'impro_queue_orphans()', 'impro_enqueue_reminders()', 'schedule_impro()', 'impro_advance_due()']) {
+    await expectErr('permission denied', () => as(users.alice, `select public.${f}`));
+    await expectErr('permission denied', () => as(null, `select public.${f}`));
+  }
+  await db.exec('set role service_role');
+  try { await db.query('select public.impro_purge_due()'); await db.query('select public.impro_enqueue_reminders()'); await db.query('select public.impro_queue_orphans()'); } finally { await db.exec('reset role'); }
+});
+await check('isolation: aucune donnée Survivor ou du jeu classique n\'a été créée ni supprimée', async () => {
+  const [{ n }] = await raw('select count(*)::int n from survivor_games');
+  const [{ c }] = await raw('select count(*)::int c from contributions');
+  const [{ d }] = await raw("select count(*)::int d from storage_deletions where bucket in ('survivor', 'previews') and reason in ('orphan', 'expiry')");
+  if (n !== 0 || c !== 0 || d !== 2) throw new Error(`${n} ${c} ${d}`);
+});
+
 for (const r of results) console.log(r);
 const fails = results.filter((r) => r.startsWith('FAIL')).length;
 console.log(`\n${results.length - fails} PASS / ${fails} FAIL`);

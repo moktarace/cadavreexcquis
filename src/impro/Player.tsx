@@ -7,9 +7,10 @@ import { PageFrame } from '../pages/shared';
 import { voteEnabled, IMAGE_HINTS, type ImgStatus, type SignedImages } from '../survivor/multi/images';
 import { ToyButton, ToyCard, ToyDialog } from '../ui';
 import { castVote, leaveGame, submitProposal, uploadProposal } from './api';
+import { ExportPanel } from './ExportPanel';
 import { errorText } from './Home';
 import { PlayerChips, ProposalCard, Strip, Timer, basePath, CopyButton, useImproImages } from './parts';
-import { ACTION_TEXTS, STEP_TITLES, deletionNotice, improLink, phaseSummary } from './steps';
+import { ACTION_TEXTS, STEP_TITLES, improLink, phaseSummary } from './steps';
 import type { ImproView } from './types';
 import { useImproGame } from './useGame';
 
@@ -228,15 +229,15 @@ function Result({ view, images }: Ctx) {
 }
 
 function Ended({ view, images }: Ctx) {
-  const notice = deletionNotice(view.expires_at);
   const done = view.status === 'finished';
   return (
     <>
-      <ToyCard tone={done ? 'green' : 'yellow'} title={done ? 'La BD est terminée !' : view.status === 'expired' ? 'Dessins supprimés' : 'Partie interrompue'} icon={done ? 'star' : 'alert'}>
+      <ToyCard tone={done ? 'green' : 'yellow'} title={done ? 'Bravo à tous les dessinateurs !' : view.status === 'expired' ? 'Dessins supprimés' : 'Partie interrompue'} icon={done ? 'star' : 'alert'}>
         {view.cases.length > 0 && <p className="plain-text">{view.cases.length} cases par {[...new Set(view.cases.map((c) => c.author))].join(', ')}.</p>}
-        {notice && view.status !== 'expired' && <p className="hint">{notice}</p>}
+        {view.status === 'expired' && <p className="hint">Les dessins de cette partie ont été supprimés du serveur, comme annoncé.</p>}
       </ToyCard>
       <Strip cases={view.cases} total={view.total_cases} images={images} className="imp-strip--final" />
+      <ExportPanel view={view} />
       <div className="row-buttons"><ToyButton variant="soft" icon="home" onClick={home}>Mes parties</ToyButton></div>
     </>
   );

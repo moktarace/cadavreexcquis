@@ -1,8 +1,8 @@
 // Recette de concurrence réelle de Cases Impro (migration 0019): plusieurs connexions PostgreSQL indépendantes.
 //
-// À lancer UNIQUEMENT sur une base de TEST jetable où 0001 à 0019 sont appliquées. Ce script ne lit jamais .env.local:
+// À lancer UNIQUEMENT sur une base de TEST jetable où 0001 à 0021 sont appliquées. Ce script ne lit jamais .env.local:
 //   SURVIVOR_TEST_DB_URL=postgres://... SURVIVOR_TEST_DB_CONFIRM=oui-cest-une-base-de-test node scripts/check-impro-concurrency.mjs
-// Il crée des utilisateurs factices dans auth.users (supprimés à la fin, avec leurs parties et fichiers de test).
+// Il crée des utilisateurs factices dans auth.users (supprimés à la fin, avec leurs parties et fichiers de test) et arme puis désarme la purge (0021: `enable_expiry_purge`).
 import pg from 'pg';
 
 const url = process.env.SURVIVOR_TEST_DB_URL;
@@ -61,6 +61,7 @@ const proposalOf = async (g, pos, author) => (await pool.query('select id from i
 const count = async (sql, p) => (await pool.query(sql, p)).rows[0].n;
 
 try {
+  await pool.query('select enable_expiry_purge(true)');
   for (let i = 0; i < ROUNDS; i++) {
     // 1. Soumissions simultanées de tous les joueurs (async): une seule transition vers le vote, aucun envoi perdu.
     const g = await lobby('async', 4);
@@ -97,8 +98,20 @@ try {
     check(steps.filter((r) => r.status === 'fulfilled').length === 1, `#${i} ${steps.filter((r) => r.status === 'fulfilled').length} clics de régie acceptés (attendu 1)`);
     check(errors(steps).every((m) => /STALE_STEP/.test(m)), `#${i} erreur de régie inattendue: ${errors(steps).find((m) => !/STALE_STEP/.test(m))}`);
     check((await rpc(l.host, 'impro_get_game', [l.id])).status === 'reveal', `#${i} la régie a sauté une étape`);
+
+    // 5. Nettoyage concurrent: plusieurs purges simultanées d'une partie expirée ne la traitent qu'une fois (fichiers en file une seule fois).
+    await rpc(l.host, 'impro_cancel', [l.id]);
+    await pool.query('alter table impro_games disable trigger impro_games_guard');
+    await pool.query("update impro_games set expires_at = now() - interval '1 second' where id = $1", [l.id]);
+    await pool.query('alter table impro_games enable trigger impro_games_guard');
+    const purges = await settled(Array.from({ length: 4 }, () => pool.query('select impro_purge_due() r')));
+    check(errors(purges).length === 0, `#${i} purges simultanées: ${errors(purges)[0]}`);
+    check((await count("select count(*)::int n from storage_deletions where bucket = 'impro' and path like $1", [`%/${l.id}/%`])) === 3, `#${i} fichiers mis en file plusieurs fois ou jamais`);
+    check((await count("select count(*)::int n from purge_log where kind = 'impro_expiry' and status = 'ok' and details ->> 'game' = $1", [l.id])) === 1, `#${i} partie purgée plusieurs fois`);
+    check((await count("select count(*)::int n from impro_proposals where game_id = $1", [l.id])) === 0, `#${i} dessins non supprimés`);
   }
 } finally {
+  await pool.query('select enable_expiry_purge(false)').catch(() => undefined);
   await pool.query("delete from storage.objects where bucket_id = 'impro' and owner = any($1::uuid[])", [users]).catch(() => undefined);
   await pool.query('delete from auth.users where id = any($1::uuid[])', [users]).catch(() => undefined);
   await pool.end();

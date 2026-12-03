@@ -22,6 +22,17 @@ describe('messages de notification', () => {
     expect(buildMessage('story_completed', 2, { url: '/#/story/c' }).body).toContain('2 histoires contenant ton dessin ont atteint');
   });
 
+  it('annonce Cases Impro sans jamais sortir de l’application, et rappelle la suppression des dessins', () => {
+    const kinds = ['impro_started', 'impro_draw', 'impro_vote', 'impro_survivor', 'impro_finished', 'impro_expiring'] as const;
+    for (const k of kinds) {
+      const m = buildMessage(k, 1, { url: '/#/lab/cases-impro/game/abc' });
+      expect(m.title).toBe('Cases Impro');
+      expect(m.url).toBe('/#/lab/cases-impro/game/abc');
+      expect(buildMessage(k, 1, { url: 'https://evil.example' }).url).toBe('/');
+    }
+    expect(buildMessage('impro_expiring', 1, {}).body).toMatch(/supprimés demain/);
+  });
+
   it('ne produit jamais de compteur invalide', () => {
     expect(buildMessage('continuation', 0, {}).body).toMatch(/^Quelqu’un/);
     expect(buildMessage('continuation', Number.NaN, {}).body).toMatch(/^Quelqu’un/);

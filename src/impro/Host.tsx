@@ -4,6 +4,7 @@ import { PageFrame } from '../pages/shared';
 import { ToyButton, ToyCard, ToyDialog } from '../ui';
 import { cancelGame, fetchRules, hostStep, hostTimer, updateConfig } from './api';
 import { ConfigForm, defaultLiveConfig, errorText, toPatch, type LiveConfig } from './Home';
+import { ExportPanel } from './ExportPanel';
 import { CopyButton, PlayerChips, ProposalCard, QrCode, Strip, Timer, basePath, useImproImages } from './parts';
 import { STEP_TITLES, deletionNotice, hostNext, improLink, phaseSummary } from './steps';
 import type { ImproResult, ImproRules } from './types';
@@ -146,6 +147,7 @@ export function HostScreen({ id }: { id: string }) {
       )}
       {(view.cases.length > 0 || view.status === 'drawing') && <Strip cases={view.cases} total={view.total_cases} next={ended ? null : view.position} images={images} />}
 
+      {ended && <ExportPanel view={view} />}
       {!ended && (
         <div className="row-buttons">
           <ToyButton variant="danger" size="s" disabled={busy} onClick={() => setConfirm('cancel')}>{inLobby ? 'Annuler la partie' : 'Interrompre la partie'}</ToyButton>

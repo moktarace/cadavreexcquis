@@ -103,7 +103,17 @@ export async function startFakeSupabase(port = 54321) {
     }
   });
   await new Promise((r) => server.listen(port, r));
-  return { db, server, log, files, close: () => new Promise((r) => server.close(r)) };
+  // Équivalent de l'Edge Function `purge`: réclame la file, retire les fichiers du faux Storage, confirme.
+  const drain = () => serial(async () => {
+    const rows = (await db.query('select * from claim_storage_deletions(500)')).rows;
+    for (const r of rows) {
+      files.delete(`${r.bucket}/${r.path}`);
+      await db.query('delete from storage.objects where bucket_id = $1 and name = $2', [r.bucket, r.path]);
+    }
+    if (rows.length) await db.query('select complete_storage_deletions($1)', [rows.map((r) => r.id)]);
+    return rows.length;
+  });
+  return { db, server, log, files, drain, close: () => new Promise((r) => server.close(r)) };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

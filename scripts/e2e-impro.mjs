@@ -1,8 +1,8 @@
 // Cases Impro, mode live de bout en bout: vrais navigateurs Chromium (contextes indépendants = appareils distincts), vraie application (Vite),
 // vrai SQL des migrations derrière un FAUX Supabase (scripts/e2e-server.mjs). Ne contacte jamais un vrai projet Supabase.
 //   PW_DIR=/chemin/avec/playwright node scripts/e2e-impro.mjs      (npm i playwright && npx playwright install chromium dans PW_DIR)
-import { spawn } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { startFakeSupabase } from './e2e-server.mjs';
 
@@ -234,8 +234,54 @@ await step('seconde case jouée jusqu\'à la fin', async () => {
   await shot(tv.page, '14-ecran-final');
   await shot(p1.page, '15-final-mobile');
 });
+const download = async (page, name) => {
+  const [d] = await Promise.all([page.waitForEvent('download', T), click(page, name)]);
+  const path = `${SHOTS}/${d.suggestedFilename()}`;
+  await d.saveAs(path);
+  return { path, name: d.suggestedFilename(), bytes: readFileSync(path) };
+};
+await step('exports de fin de partie: BD finale PNG avec crédits, ZIP de ses propositions, ZIP de toutes les propositions', async () => {
+  await seen(p1.page, 'Exporter avant la suppression');
+  await seen(p1.page, 'n’autorise ni leur publication ni leur exploitation commerciale');
+  await seen(p1.page, 'seront supprimés le');
+  const sheet = await download(p1.page, 'Exporter la BD finale (PNG)');
+  const png = sheet.bytes;
+  if (png.readUInt32BE(0) !== 0x89504e47 || png.readUInt32BE(16) !== 670 || png.readUInt32BE(20) !== 358) throw new Error(`PNG ${png.readUInt32BE(16)}×${png.readUInt32BE(20)} (670×358 attendu)`);
+  const mine = await download(p1.page, 'Mes propositions (ZIP)');
+  const listMine = execFileSync('unzip', ['-Z1', mine.path], { encoding: 'utf8' }).trim().split('\n');
+  if (listMine.length !== 3 || !listMine.includes('credits.txt') || listMine.filter((f) => /^case-0[12]_[ABC]_(survivante_)?mon-dessin\.png$|^case-0[12]_[ABC](_survivante)?_mon-dessin\.png$/.test(f)).length !== 2) throw new Error(`ZIP perso: ${listMine}`);
+  const all = await download(p1.page, 'Toutes les propositions révélées (ZIP)');
+  const listAll = execFileSync('unzip', ['-Z1', all.path], { encoding: 'utf8' }).trim().split('\n');
+  if (listAll.length !== 7 || listAll.filter((f) => /survivante/.test(f)).length !== 2) throw new Error(`ZIP complet: ${listAll}`);
+  execFileSync('unzip', ['-t', all.path]);
+  const credits = execFileSync('unzip', ['-p', all.path, 'credits.txt'], { encoding: 'utf8' });
+  if (!/Pirates en pyjama/.test(credits) || !/Case 1 — /.test(credits) || !/exploitation commerciale/.test(credits)) throw new Error('crédits incomplets');
+  await shot(p1.page, '16-exports-mobile');
+  await host.page.reload();
+  await seen(host.page, 'Exporter avant la suppression');
+});
+await step('suppression automatique: fichiers retirés du Storage, liens inutilisables, écrans informés, jamais de récupération', async () => {
+  const url = await tv.page.locator('.imp-display img').first().getAttribute('src');
+  if (!url || (await fetch(url)).status !== 200) throw new Error('lien de lecture inutilisable avant la suppression');
+  const before = [...fake.files.keys()].filter((k) => k.startsWith('impro/')).length;
+  await fake.db.query('alter table impro_games disable trigger impro_games_guard');
+  await fake.db.query("update impro_games set expires_at = now() - interval '1 second' where id = $1", [gameId]);
+  await fake.db.query('alter table impro_games enable trigger impro_games_guard');
+  await fake.db.query('select enable_expiry_purge(true)');
+  const r = (await fake.db.query('select impro_purge_due() r')).rows[0].r;
+  if (r.purged !== 1) throw new Error(JSON.stringify(r));
+  const removed = await fake.drain();
+  const left = [...fake.files.keys()].filter((k) => k.startsWith('impro/')).length;
+  if (before !== 6 || removed !== 6 || left !== 0) throw new Error(`avant ${before}, retirés ${removed}, restants ${left}`);
+  if ((await fetch(url)).status === 200) throw new Error('le lien signé fonctionne encore après suppression');
+  await seen(p1.page, 'Dessins supprimés');
+  await seen(tv.page, 'Dessins supprimés');
+  await seen(host.page, 'Dessins supprimés');
+  if (await p1.page.getByText('Exporter avant la suppression').count()) throw new Error('export proposé après suppression');
+  await shot(p1.page, '17-supprime-mobile');
+});
 await step('sécurité de bout en bout: jamais de contact avec un vrai Supabase, un seul résultat par case', async () => {
-  const n = (await fake.db.query('select count(*)::int n from impro_results where game_id = $1', [gameId])).rows[0].n;
+  const [{ n }] = (await fake.db.query("select (stats ->> 'cases')::int n from impro_games where id = $1", [gameId])).rows;
   if (n !== 2) throw new Error(`${n} résultats`);
   const stray = fake.log.filter((l) => /supabase\.co/.test(l));
   if (stray.length) throw new Error('requête vers un vrai Supabase');
