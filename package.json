@@ -16,6 +16,7 @@
     "db:check": "node scripts/check-sql.mjs && node scripts/check-impro.mjs",
     "db:impro": "node scripts/check-impro.mjs",
     "e2e:impro": "node scripts/e2e-impro.mjs",
+    "e2e:impro-async": "node scripts/e2e-impro-async.mjs",
     "db:concurrency": "node scripts/check-concurrency.mjs",
     "db:impro-concurrency": "node scripts/check-impro-concurrency.mjs",
     "push:setup": "node scripts/push-setup.mjs",

@@ -48,6 +48,15 @@ export function HostScreen({ id }: { id: string }) {
     );
   }
 
+  if (view.mode === 'async') {
+    return (
+      <PageFrame title="Partie asynchrone" tone="lavender" backHref="#/lab/cases-impro">
+        <p className="plain-text">Cette partie avance toute seule: pas de régie. Ouvre-la comme un joueur.</p>
+        <div className="row-buttons"><ToyButton variant="primary" icon="play" onClick={() => go({ name: 'impro', screen: 'game', arg: view.id })}>Ouvrir la partie</ToyButton></div>
+      </PageFrame>
+    );
+  }
+
   const run = async (fn: () => Promise<ImproResult>) => {
     setBusy(true);
     setActionError(null);

@@ -8,6 +8,7 @@ export const MESSAGES: Record<string, string> = {
   GAME_NOT_FOUND: 'Cette partie est introuvable.',
   GAME_NOT_OPEN: 'Cette partie n’accepte plus de nouveaux joueurs.',
   GAME_FULL: 'Cette partie est complète.',
+  ASYNC_LIMIT: 'Tu as déjà trop de parties en cours (6 au plus): termine ou quitte l’une d’elles.',
   INVITE_NOT_FOUND: 'Invitation introuvable.',
   LEFT_GAME: 'Tu as quitté cette partie.',
   HOST_NOT_PLAYING: 'Tu animes cette partie sans y dessiner.',
@@ -57,6 +58,8 @@ export const pollGame = (id: string, rev: number | null, display = false) => rpc
 export const hostTimer = (id: string, action: 'pause' | 'resume' | 'add', seconds: number | null = null) =>
   rpc<ImproResult>('impro_host_timer', { p_game: id, p_action: action, p_seconds: seconds });
 export const displayJoin = (token: string) => rpc<ImproView>('impro_display_join', { p_token: token });
+/** Recherche d'une partie publique: rejoint un salon ouvert de même configuration, sinon en crée un. */
+export const matchmake = (totalCases: number, maxPlayers: number, hours: number) => rpc<ImproResult>('impro_matchmake', { p_total: totalCases, p_max: maxPlayers, p_hours: hours });
 export const peekInvite = (token: string) => rpc<ImproInvite>('impro_peek_invite', { p_token: token });
 
 export const createGame = (c: CreateInput) =>

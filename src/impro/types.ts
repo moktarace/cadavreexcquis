@@ -88,7 +88,7 @@ export interface ImproView {
 }
 
 export interface ImproResult {
-  outcome: 'created' | 'updated' | 'joined' | 'left' | 'started' | 'cancelled' | 'stepped' | 'submitted' | 'duplicate' | 'voted' | 'timer';
+  outcome: 'created' | 'searching' | 'updated' | 'joined' | 'left' | 'started' | 'cancelled' | 'stepped' | 'submitted' | 'duplicate' | 'voted' | 'timer';
   game: ImproView;
 }
 
@@ -133,7 +133,7 @@ export interface ImproInvite {
 export interface ImproRules {
   players: { async_min: number; async_max: number; async_default: number; live_min: number; live_max: number; live_default: number };
   total_cases: { options: number[]; default: number; min: number; max: number };
-  async: { hours_options: number[]; draw_hours: number; vote_hours: number; lobby_hours: number; absent_after_rounds: number };
+  async: { hours_options: number[]; draw_hours: number; vote_hours: number; lobby_hours: number; absent_after_rounds: number; max_active: number };
   live: { draw_seconds: number; vote_seconds: number; draw_min: number; draw_max: number; vote_min: number; vote_max: number; grace_seconds: number };
   empty_rounds_max: number;
   retention_hours: number;

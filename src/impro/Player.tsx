@@ -6,12 +6,13 @@ import { EditorWorkspace } from '../editor/ui/EditorWorkspace';
 import { PageFrame } from '../pages/shared';
 import { voteEnabled, IMAGE_HINTS, type ImgStatus, type SignedImages } from '../survivor/multi/images';
 import { ToyButton, ToyCard, ToyDialog } from '../ui';
-import { castVote, leaveGame, submitProposal, uploadProposal } from './api';
+import { cancelGame, castVote, leaveGame, startGame, submitProposal, uploadProposal } from './api';
 import { ExportPanel } from './ExportPanel';
 import { errorText } from './Home';
 import { PlayerChips, ProposalCard, Strip, Timer, basePath, CopyButton, useImproImages } from './parts';
 import { ACTION_TEXTS, STEP_TITLES, improLink, phaseSummary } from './steps';
 import type { ImproView } from './types';
+import { RoundsButton } from './Rounds';
 import { useImproGame } from './useGame';
 
 const nonWhite = (pixels: Uint8Array) => pixels.reduce((n, v) => n + (v ? 1 : 0), 0);
@@ -68,6 +69,7 @@ function Header({ view, offset }: Ctx) {
   return (
     <ToyCard tone="yellow" className="imp-header">
       <p className="imp-header__step">{STEP_TITLES[view.step]}</p>
+      {playing && view.mode === 'async' && <p className="hint">Fin du tour dans</p>}
       {playing && <Timer view={view} offset={offset} className="imp-header__timer" />}
       <p className="hint">{playing && (view.my_action === 'wait' || view.my_action === 'watch') ? ACTION_TEXTS[view.my_action] : null}</p>
     </ToyCard>
@@ -94,9 +96,58 @@ function Step(ctx: Ctx & { onResume: () => void }) {
   }
 }
 
-function Lobby({ view }: Ctx) {
+function Lobby({ view, offset, apply }: Ctx) {
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const url = improLink(basePath(), 'join', view.invite_token);
+  const isAsync = view.mode === 'async';
+  const run = async (fn: () => Promise<unknown>, after?: () => void) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+      after?.();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const enough = view.counts.players >= view.min_players;
+  return (
+    <ToyCard tone="plain" title={`${view.counts.players}/${view.max_players} dessinateurs`} icon="pages">
+      <PlayerChips players={view.players} />
+      {isAsync ? (
+        <>
+          <p className="plain-text">La partie démarre dès que les {view.max_players} places sont prises{view.deadline_at ? <>, ou automatiquement dans <Timer view={view} offset={offset} /> s’ils sont au moins {view.min_players}</> : null}.</p>
+          <p className="hint">Tu peux fermer l’application: on te prévient quand la partie démarre. {view.visibility === 'open' ? 'Recherche en cours d’autres dessinateurs…' : 'Invite tes amis avec le lien.'}</p>
+        </>
+      ) : (
+        <p className="plain-text">{view.host} lancera la partie quand tout le monde sera là.</p>
+      )}
+      {view.theme ? <p className="plain-text">Thème : <strong>{view.theme}</strong></p> : <p className="plain-text">Le thème sera dévoilé au lancement.</p>}
+      <div className="row-buttons">
+        {(view.visibility === 'invite' || !isAsync) && <CopyButton text={url}>Copier le lien d’invitation</CopyButton>}
+        {isAsync && view.is_host && (
+          <ToyButton variant="primary" size="s" icon="play" disabled={busy || !enough} onClick={() => void run(() => startGame(view.id).then((r) => apply(r.game)))}>Lancer maintenant</ToyButton>
+        )}
+        {isAsync && view.is_host
+          ? <ToyButton variant="danger" size="s" disabled={busy} onClick={() => void run(() => cancelGame(view.id), home)}>Annuler la partie</ToyButton>
+          : <ToyButton variant="ghost" size="s" disabled={busy} onClick={() => void run(() => leaveGame(view.id), home)}>Quitter</ToyButton>}
+      </div>
+      {isAsync && view.is_host && !enough && <p className="hint">Il faut au moins {view.min_players} dessinateurs pour lancer la partie.</p>}
+      {error && <p className="sv-notice sv-notice--error" role="alert">{error}</p>}
+    </ToyCard>
+  );
+}
+
+/** Dessin envoyé (ou partie suivie): on attend les autres, la BD jusqu'ici reste sous les yeux. */
+function DrawWait({ view, images, onResume }: Ctx & { onResume: () => void }) {
+  const mine = view.my_proposal && view.my_proposal.position === view.position ? view.proposals.find((p) => p.id === view.my_proposal!.id) : null;
+  const last = view.cases.at(-1);
+  const lastProposal = last ? view.proposals.find((p) => p.id === last.proposal_id) : null;
+  const [leaving, setLeaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const leave = async () => {
     try {
       await leaveGame(view.id);
@@ -107,33 +158,28 @@ function Lobby({ view }: Ctx) {
   };
   return (
     <>
-      <ToyCard tone="plain" title={`${view.counts.players}/${view.max_players} dessinateurs`} icon="pages">
-        <PlayerChips players={view.players} />
-        <p className="plain-text">{view.mode === 'live' ? `${view.host} lancera la partie quand tout le monde sera là.` : 'La partie démarre dès que tout le monde est arrivé.'}</p>
-        {view.theme ? <p className="plain-text">Thème : <strong>{view.theme}</strong></p> : <p className="plain-text">Le thème sera dévoilé au lancement.</p>}
-        <div className="row-buttons">
-          <CopyButton text={url}>Copier le lien d’invitation</CopyButton>
-          <ToyButton variant="ghost" size="s" onClick={() => void leave()}>Quitter</ToyButton>
-        </div>
-        {error && <p className="sv-notice sv-notice--error" role="alert">{error}</p>}
-      </ToyCard>
-    </>
-  );
-}
-
-/** Dessin envoyé (ou partie suivie): on attend les autres, la BD jusqu'ici reste sous les yeux. */
-function DrawWait({ view, images, onResume }: Ctx & { onResume: () => void }) {
-  const mine = view.my_proposal && view.my_proposal.position === view.position ? view.proposals.find((p) => p.id === view.my_proposal!.id) : null;
-  return (
-    <>
       <ToyCard tone={mine ? 'green' : 'plain'} title={mine ? 'Dessin envoyé !' : STEP_TITLES.drawing} icon={mine ? 'check' : 'eye'}>
         <p className="plain-text">{mine ? 'Il est définitif et reste secret jusqu’à la révélation.' : view.my_action === 'watch' ? 'Tu regardes cette partie.' : 'Dessin en cours…'}</p>
-        <p className="hint">{view.counts.submitted}/{view.counts.players} dessins terminés</p>
+        <p className="hint">{view.counts.submitted}/{view.counts.players} dessins terminés{view.mode === 'async' && mine ? ' · tu peux fermer l’application, on te prévient pour la suite' : ''}</p>
         {mine && <div className="imp-mine"><ProposalCard p={mine} images={images} state={{ note: 'Ton dessin' }} /></div>}
         {view.my_action === 'draw' && <div className="row-buttons"><ToyButton variant="primary" icon="pencil" onClick={onResume}>Dessiner ma case</ToyButton></div>}
         <PlayerChips players={view.players} showDone />
       </ToyCard>
+      {last && lastProposal && (
+        <ToyCard tone="green" title={`Case survivante n°${last.position}`} icon="star">
+          <div className="imp-mine"><ProposalCard p={lastProposal} images={images} /></div>
+          <p className="hint">Par {last.author} · {last.votes} voix{last.method === 'tiebreak' ? ' · égalité départagée au sort' : last.method === 'sole' ? ' · seule proposition' : last.method === 'fallback' ? ' · aucun vote: choisie par défaut' : ''}</p>
+        </ToyCard>
+      )}
       <Strip cases={view.cases} total={view.total_cases} next={view.position} images={images} />
+      <div className="row-buttons">
+        <RoundsButton view={view} images={images} />
+        {view.my_action !== 'watch' && view.is_player && <ToyButton variant="ghost" size="s" onClick={() => setLeaving(true)}>Quitter la partie</ToyButton>}
+      </div>
+      {error && <p className="sv-notice sv-notice--error" role="alert">{error}</p>}
+      <ToyDialog open={leaving} title="Quitter la partie ?" tone="error" onClose={() => setLeaving(false)} actions={<><ToyButton variant="ghost" onClick={() => setLeaving(false)}>Rester</ToyButton><ToyButton variant="danger" onClick={() => void leave()}>Quitter</ToyButton></>}>
+        <p className="plain-text">Les autres continueront sans toi. {view.mode === 'async' ? 'Tu ne pourras pas revenir dans cette partie.' : 'Tu pourras la rejoindre à nouveau avec le lien tant qu’il reste de la place.'}</p>
+      </ToyDialog>
     </>
   );
 }
@@ -238,7 +284,10 @@ function Ended({ view, images }: Ctx) {
       </ToyCard>
       <Strip cases={view.cases} total={view.total_cases} images={images} className="imp-strip--final" />
       <ExportPanel view={view} />
-      <div className="row-buttons"><ToyButton variant="soft" icon="home" onClick={home}>Mes parties</ToyButton></div>
+      <div className="row-buttons">
+        <RoundsButton view={view} images={images} />
+        <ToyButton variant="soft" icon="home" onClick={home}>Mes parties</ToyButton>
+      </div>
     </>
   );
 }
@@ -295,6 +344,7 @@ function DrawView({ view, offset, images, late, onSent, onLeave }: Ctx & { late:
         <div className="imp-brief">
           <strong className="imp-brief__theme">{view.theme}</strong>
           <span className="imp-brief__case">Case {view.position}/{view.total_cases}</span>
+          {view.mode === 'async' && <span className="imp-brief__case">Fin du tour dans</span>}
           <Timer view={view} offset={offset} />
           <ToyButton variant="soft" size="s" icon="eye" onClick={() => setPeek(true)}>La BD jusqu’ici</ToyButton>
           {late && (
@@ -303,6 +353,7 @@ function DrawView({ view, offset, images, late, onSent, onLeave }: Ctx & { late:
               <ToyButton variant="soft" size="s" onClick={onLeave}>Voir la suite</ToyButton>
             </p>
           )}
+          {view.mode === 'async' && !notice && !late && <p className="imp-brief__case">Ton dessin n’est enregistré qu’une fois envoyé: reste sur cette page jusqu’à l’envoi.</p>}
           {notice && <p className="sv-notice" role="status">{notice}</p>}
         </div>
       }

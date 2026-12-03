@@ -1,4 +1,4 @@
-import type { ImproAction, ImproStep, ImproView } from './types';
+import type { ImproAction, ImproStep, ImproSummary, ImproView } from './types';
 
 /** Titre court de chaque étape, tel qu'affiché sur les écrans (joueur, régie, diffusion). */
 export const STEP_TITLES: Record<ImproStep, string> = {
@@ -86,4 +86,34 @@ export function improLink(base: string, kind: 'join' | 'display' | 'game' | 'hos
 export function phaseSummary(v: Pick<ImproView, 'step' | 'position' | 'total_cases'>): string {
   const base = STEP_TITLES[v.step];
   return v.position > 0 && v.step !== 'finished' && v.step !== 'abandoned' && v.step !== 'expired' ? `Case ${v.position}/${v.total_cases} · ${base}` : base;
+}
+
+export type GameBucket = 'mine' | 'waiting' | 'done';
+
+export const BUCKET_TITLES: Record<GameBucket, string> = { mine: 'À toi de jouer', waiting: 'En attente des autres', done: 'Terminées' };
+
+const finishedStatus = (g: Pick<ImproSummary, 'status'>) => g.status === 'finished' || g.status === 'abandoned' || g.status === 'expired';
+
+/** Une partie est « à moi » quand j'ai quelque chose à faire (dessiner, voter, animer une partie en direct non terminée). */
+export function bucketOf(g: Pick<ImproSummary, 'status' | 'my_action' | 'is_host' | 'mode'>): GameBucket {
+  if (finishedStatus(g)) return 'done';
+  if (g.my_action === 'draw' || g.my_action === 'vote' || (g.is_host && g.mode === 'live')) return 'mine';
+  return 'waiting';
+}
+
+/** Secondes restantes avant l'échéance au moment de la lecture (horloge du serveur), ou null. */
+export function listSecondsLeft(g: Pick<ImproSummary, 'deadline_at' | 'server_now'>): number | null {
+  if (!g.deadline_at) return null;
+  return Math.max(0, Math.ceil((Date.parse(g.deadline_at) - Date.parse(g.server_now)) / 1000));
+}
+
+/** Parties rangées par urgence: ce qui se termine le plus tôt d'abord; les terminées, les plus récentes d'abord. */
+export function groupGames(list: readonly ImproSummary[]): Record<GameBucket, ImproSummary[]> {
+  const out: Record<GameBucket, ImproSummary[]> = { mine: [], waiting: [], done: [] };
+  for (const g of list) out[bucketOf(g)].push(g);
+  const soon = (a: ImproSummary, b: ImproSummary) => (listSecondsLeft(a) ?? Infinity) - (listSecondsLeft(b) ?? Infinity) || b.created_at.localeCompare(a.created_at);
+  out.mine.sort(soon);
+  out.waiting.sort(soon);
+  out.done.sort((a, b) => b.created_at.localeCompare(a.created_at));
+  return out;
 }

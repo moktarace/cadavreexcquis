@@ -1,6 +1,6 @@
 // Recette de concurrence réelle de Cases Impro (migration 0019): plusieurs connexions PostgreSQL indépendantes.
 //
-// À lancer UNIQUEMENT sur une base de TEST jetable où 0001 à 0021 sont appliquées. Ce script ne lit jamais .env.local:
+// À lancer UNIQUEMENT sur une base de TEST jetable où 0001 à 0022 sont appliquées. Ce script ne lit jamais .env.local:
 //   SURVIVOR_TEST_DB_URL=postgres://... SURVIVOR_TEST_DB_CONFIRM=oui-cest-une-base-de-test node scripts/check-impro-concurrency.mjs
 // Il crée des utilisateurs factices dans auth.users (supprimés à la fin, avec leurs parties et fichiers de test) et arme puis désarme la purge (0021: `enable_expiry_purge`).
 import pg from 'pg';
@@ -98,6 +98,21 @@ try {
     check(steps.filter((r) => r.status === 'fulfilled').length === 1, `#${i} ${steps.filter((r) => r.status === 'fulfilled').length} clics de régie acceptés (attendu 1)`);
     check(errors(steps).every((m) => /STALE_STEP/.test(m)), `#${i} erreur de régie inattendue: ${errors(steps).find((m) => !/STALE_STEP/.test(m))}`);
     check((await rpc(l.host, 'impro_get_game', [l.id])).status === 'reveal', `#${i} la régie a sauté une étape`);
+
+    // 4b. Matchmaking simultané: huit joueurs cherchent en même temps une partie à 4 → exactement deux parties lancées, aucun salon orphelin.
+    if (i === 0) {
+      const crowd = [];
+      for (let k = 0; k < 8; k++) crowd.push(await newUser());
+      await pool.query("update impro_games set status = 'abandoned', ended_reason = 'cancelled', finished_at = now(), expires_at = now(), deadline_at = null where mode = 'async' and visibility = 'open' and status = 'lobby'");
+      const found = await settled(crowd.map((u) => rpc(u, 'impro_matchmake', [4, 4, 24])));
+      check(errors(found).length === 0, `matchmaking simultané: ${errors(found)[0]}`);
+      const ids = new Set(found.filter((r) => r.status === 'fulfilled').map((r) => r.value.game.id));
+      const rows = (await pool.query("select status, count(*)::int n from impro_games where id = any($1::uuid[]) group by status", [[...ids]])).rows;
+      const by = Object.fromEntries(rows.map((r) => [r.status, r.n]));
+      check(ids.size === 2 && by.drawing === 2, `matchmaking: ${ids.size} parties, ${JSON.stringify(by)} (attendu 2 lancées)`);
+      const open = (await pool.query("select count(*)::int n from impro_games where mode = 'async' and visibility = 'open' and status = 'lobby' and id = any($1::uuid[])", [[...ids]])).rows[0].n;
+      check(open === 0, `${open} salon(s) orphelin(s)`);
+    }
 
     // 5. Nettoyage concurrent: plusieurs purges simultanées d'une partie expirée ne la traitent qu'une fois (fichiers en file une seule fois).
     await rpc(l.host, 'impro_cancel', [l.id]);

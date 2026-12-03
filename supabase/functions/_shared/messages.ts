@@ -71,7 +71,7 @@ export function buildMessage(kind: NotificationKind, count: number, payload: Not
     case 'impro_started':
       return { title: 'Cases Impro', body: 'La partie commence : dessine la première case !', url, tag: `impro:${url}` };
     case 'impro_draw':
-      return { title: 'Cases Impro', body: 'Une nouvelle case t’attend : dessine la prochaine case !', url, tag: `impro:${url}` };
+      return { title: 'Cases Impro', body: 'Une case survivante a été choisie. Dessine la prochaine case !', url, tag: `impro:${url}` };
     case 'impro_vote':
       return { title: 'Cases Impro', body: 'Les votes sont ouverts : choisis ta case préférée.', url, tag: `impro:${url}` };
     case 'impro_survivor':

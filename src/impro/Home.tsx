@@ -3,9 +3,9 @@ import { ensureSession, getNickname, setNickname } from '../backend/api';
 import { go, hrefOf } from '../app/router';
 import { PageFrame } from '../pages/shared';
 import { ToyButton, ToyCard, ToyToggle } from '../ui';
-import { createGame, fetchRules, myGames } from './api';
-import { ACTION_TEXTS, deletionNotice, phaseSummary } from './steps';
-import type { ConfigPatch, ImproRules, ImproSummary } from './types';
+import { createGame, fetchRules, matchmake, myGames } from './api';
+import { ACTION_TEXTS, BUCKET_TITLES, clock, deletionNotice, groupGames, listSecondsLeft, phaseSummary, type GameBucket } from './steps';
+import type { ConfigPatch, ImproResult, ImproRules, ImproSummary } from './types';
 
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Erreur inconnue.');
 
@@ -121,6 +121,71 @@ export function tokenFromInput(text: string): string | null {
   return m ? m[1]! : null;
 }
 
+
+export interface AsyncConfig {
+  totalCases: number;
+  maxPlayers: number;
+  hours: number;
+}
+
+export const defaultAsyncConfig = (r: ImproRules): AsyncConfig => ({ totalCases: r.total_cases.default, maxPlayers: r.players.async_default, hours: r.async.draw_hours });
+
+/** Réglages d'une partie asynchrone: cases, joueurs, délai de chaque tour (le même pour dessiner et voter). */
+export function AsyncOptions({ rules, value, onChange, disabled }: { rules: ImproRules; value: AsyncConfig; onChange: (v: AsyncConfig) => void; disabled?: boolean }) {
+  const sizes = Array.from({ length: rules.players.async_max - rules.players.async_min + 1 }, (_, i) => rules.players.async_min + i);
+  return (
+    <div className="imp-form__row">
+      <label className="imp-field">
+        <span>Cases</span>
+        <select value={value.totalCases} disabled={disabled} onChange={(e) => onChange({ ...value, totalCases: Number(e.target.value) })}>
+          {rules.total_cases.options.map((n) => <option key={n} value={n}>{n} cases</option>)}
+        </select>
+      </label>
+      <label className="imp-field">
+        <span>Dessinateurs</span>
+        <select value={value.maxPlayers} disabled={disabled} onChange={(e) => onChange({ ...value, maxPlayers: Number(e.target.value) })}>
+          {sizes.map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+      </label>
+      <label className="imp-field">
+        <span>Délai par tour</span>
+        <select value={value.hours} disabled={disabled} onChange={(e) => onChange({ ...value, hours: Number(e.target.value) })}>
+          {rules.async.hours_options.map((n) => <option key={n} value={n}>{n} h</option>)}
+        </select>
+      </label>
+    </div>
+  );
+}
+
+function GameList({ games }: { games: ImproSummary[] }) {
+  const grouped = groupGames(games);
+  return (
+    <>
+      {(['mine', 'waiting', 'done'] as GameBucket[]).filter((b) => grouped[b].length).map((b) => (
+        <ToyCard key={b} tone={b === 'mine' ? 'yellow' : 'plain'} title={`${BUCKET_TITLES[b]} (${grouped[b].length})`} icon={b === 'mine' ? 'pencil' : b === 'waiting' ? 'clock' : 'archive'}>
+          <ul className="imp-games">
+            {grouped[b].map((g) => {
+              const left = listSecondsLeft(g);
+              return (
+                <li key={g.id}>
+                  <a href={hrefOf({ name: 'impro', screen: g.is_host && g.mode === 'live' ? 'host' : 'game', arg: g.id })}>
+                    <strong>{g.theme}</strong>
+                    <span>{g.mode === 'live' ? 'En direct' : 'Asynchrone'} · {phaseSummary({ step: g.step, position: g.position, total_cases: g.total_cases })}{g.is_host && g.mode === 'live' ? ' · animateur' : ''}</span>
+                    <span className="hint">
+                      {b === 'done' ? deletionNotice(g.expires_at) : ACTION_TEXTS[g.my_action]}
+                      {b !== 'done' && left !== null && g.mode === 'async' ? ` · ${g.status === 'lobby' ? 'départ automatique dans' : 'fin du tour dans'} ${clock(left)}` : ''}
+                    </span>
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        </ToyCard>
+      ))}
+    </>
+  );
+}
+
 export function HomeScreen() {
   const [rules, setRules] = useState<ImproRules | null>(null);
   const [games, setGames] = useState<ImproSummary[] | null>(null);
@@ -129,10 +194,12 @@ export function HomeScreen() {
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [asyncCfg, setAsyncCfg] = useState<AsyncConfig | null>(null);
+  const [asyncBusy, setAsyncBusy] = useState<'find' | 'private' | null>(null);
 
   useEffect(() => {
     Promise.all([fetchRules(), myGames()]).then(
-      ([r, g]) => { setRules(r); setConfig(defaultLiveConfig(r)); setGames(g); },
+      ([r, g]) => { setRules(r); setConfig(defaultLiveConfig(r)); setAsyncCfg(defaultAsyncConfig(r)); setGames(g); },
       (e) => setError(errorText(e)),
     );
   }, []);
@@ -148,10 +215,42 @@ export function HomeScreen() {
       setBusy(false);
     }
   };
+  // La liste suit la vie des parties pendant que l'accueil reste ouvert, et au retour au premier plan.
+  useEffect(() => {
+    const reload = () => document.visibilityState === 'visible' && void myGames().then(setGames, () => undefined);
+    const t = setInterval(reload, 30_000);
+    document.addEventListener('visibilitychange', reload);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', reload);
+    };
+  }, []);
+  const startAsync = async (kind: 'find' | 'private') => {
+    if (!asyncCfg) return;
+    setAsyncBusy(kind);
+    setError(null);
+    try {
+      const r: ImproResult = kind === 'find'
+        ? await matchmake(asyncCfg.totalCases, asyncCfg.maxPlayers, asyncCfg.hours)
+        : await createGame({ mode: 'async', visibility: 'invite', totalCases: asyncCfg.totalCases, maxPlayers: asyncCfg.maxPlayers, drawSeconds: asyncCfg.hours * 3600, voteSeconds: asyncCfg.hours * 3600 });
+      go({ name: 'impro', screen: 'game', arg: r.game.id });
+    } catch (e) {
+      setError(errorText(e));
+      setAsyncBusy(null);
+    }
+  };
   const token = tokenFromInput(link);
   return (
     <PageFrame title="Cases Impro" subtitle="Dessiner. Voter. Recommencer." tone="lavender" backHref={hrefOf({ name: 'home' })}>
       <NicknameCard />
+      <ToyCard tone="plain" title="Jouer quand tu veux (asynchrone)" icon="clock">
+        <p className="plain-text">Chaque tour dure 12 à 48 h: dessine quand tu as un moment, ferme l’application, reviens plus tard. On te prévient quand c’est à toi.</p>
+        {rules && asyncCfg && <AsyncOptions rules={rules} value={asyncCfg} onChange={setAsyncCfg} disabled={!!asyncBusy} />}
+        <div className="row-buttons">
+          <ToyButton variant="primary" icon="play" disabled={!asyncCfg || !!asyncBusy} onClick={() => void startAsync('find')}>{asyncBusy === 'find' ? 'Recherche…' : 'Trouver une partie'}</ToyButton>
+          <ToyButton variant="soft" icon="share" disabled={!asyncCfg || !!asyncBusy} onClick={() => void startAsync('private')}>{asyncBusy === 'private' ? 'Création…' : 'Partie privée entre amis'}</ToyButton>
+        </div>
+      </ToyCard>
       <ToyCard tone="plain" title="Animer une partie en direct" icon="pencil">
         <p className="plain-text">Tout le monde dessine la même case en même temps, on découvre les dessins, on vote, et la BD continue. Idéal pour une jam sur Discord ou devant un vidéoprojecteur.</p>
         {creating && rules && config ? (
@@ -175,21 +274,7 @@ export function HomeScreen() {
         </div>
         <p className="hint">Tu peux aussi simplement ouvrir le lien reçu ou scanner le QR code de la salle.</p>
       </ToyCard>
-      {games && games.length > 0 && (
-        <ToyCard tone="plain" title="Mes parties" icon="pages">
-          <ul className="imp-games">
-            {games.map((g) => (
-              <li key={g.id}>
-                <a href={hrefOf({ name: 'impro', screen: g.is_host ? 'host' : 'game', arg: g.id })}>
-                  <strong>{g.theme}</strong>
-                  <span>{g.mode === 'live' ? 'En direct' : 'Asynchrone'} · {phaseSummary({ step: g.step, position: g.position, total_cases: g.total_cases })}{g.is_host ? ' · animateur' : ''}</span>
-                  <span className="hint">{g.status === 'finished' || g.status === 'abandoned' ? deletionNotice(g.expires_at) : ACTION_TEXTS[g.my_action]}</span>
-                </a>
-              </li>
-            ))}
-          </ul>
-        </ToyCard>
-      )}
+      {games && games.length > 0 && <GameList games={games} />}
       {error && <p className="sv-notice sv-notice--error" role="alert">{error}</p>}
     </PageFrame>
   );
