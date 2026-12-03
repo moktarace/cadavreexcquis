@@ -40,14 +40,14 @@ export const GRANTS_SQL = `
 export const migrationFiles = () => readdirSync(new URL('../supabase/migrations', import.meta.url).pathname).filter((f) => f.endsWith('.sql')).sort();
 
 /**
- * PGlite par défaut. Avec CHECK_PG_URL (+ SURVIVOR_TEST_DB_CONFIRM) les mêmes contrôles tournent sur un vrai PostgreSQL de TEST:
+ * PGlite par défaut. Avec CHECK_PG_URL (+ IMPRO_TEST_DB_CONFIRM) les mêmes contrôles tournent sur un vrai PostgreSQL de TEST:
  * une base jetable `chk_<horodatage>` est créée sur ce serveur puis supprimée (une seule connexion: la concurrence est testée ailleurs).
  */
 async function openDb() {
   const admin = process.env.CHECK_PG_URL;
   if (!admin) return { db: new PGlite(), close: async () => {} };
-  if (process.env.SURVIVOR_TEST_DB_CONFIRM !== 'oui-cest-une-base-de-test') {
-    console.log('Refus: CHECK_PG_URL exige SURVIVOR_TEST_DB_CONFIRM=oui-cest-une-base-de-test (serveur de test jetable).');
+  if (process.env.IMPRO_TEST_DB_CONFIRM !== 'oui-cest-une-base-de-test') {
+    console.log('Refus: CHECK_PG_URL exige IMPRO_TEST_DB_CONFIRM=oui-cest-une-base-de-test (serveur de test jetable).');
     process.exit(2);
   }
   const name = `chk_${Date.now()}`;

@@ -1,6 +1,6 @@
 // Contrôles SQL de la base commune (profils, administrateurs, limiteur, thèmes, notifications, file de suppression,
 // planification, inventaire du schéma). Le moteur de jeu est contrôlé par check-impro.mjs.
-// PGlite par défaut; CHECK_PG_URL + SURVIVOR_TEST_DB_CONFIRM=oui-cest-une-base-de-test pour un vrai PostgreSQL de TEST.
+// PGlite par défaut; CHECK_PG_URL + IMPRO_TEST_DB_CONFIRM=oui-cest-une-base-de-test pour un vrai PostgreSQL de TEST.
 import { boot } from './sql-harness.mjs';
 
 const { db, as, check, expectErr, results, users, close } = await boot(['alice', 'bob', 'chloe', 'root']);

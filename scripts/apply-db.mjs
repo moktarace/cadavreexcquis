@@ -1,5 +1,6 @@
 // Applique supabase/migrations/*.sql dans l'ordre sur la base indiquée par SUPABASE_DB_URL (.env.local).
 // Chaque fichier est exécuté une seule fois: les noms appliqués sont consignés dans public._app_migrations.
+// Pour une base VIDE (nouveau projet Supabase). `--seed` charge ensuite la banque de thèmes. Pour effacer une base existante: scripts/reset-db.mjs.
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import pg from 'pg';
 
@@ -37,6 +38,11 @@ for (const file of readdirSync('supabase/migrations').filter((f) => f.endsWith('
     console.error(`échec de ${file}: ${e.message}`);
     process.exit(1);
   }
+}
+if (process.argv.includes('--seed')) {
+  // Banque de thèmes (supabase/seed.sql): relançable, les doublons sont ignorés.
+  await client.query(readFileSync('supabase/seed.sql', 'utf8'));
+  console.log('graine des thèmes appliquée');
 }
 await client.end();
 console.log('terminé');

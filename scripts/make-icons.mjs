@@ -1,4 +1,4 @@
-// Génère les icônes PNG (pixel-art, palette Cadavre Exquis) sans dépendance externe.
+// Génère les icônes PNG (pixel-art, palette Cases Impro) sans dépendance externe.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 

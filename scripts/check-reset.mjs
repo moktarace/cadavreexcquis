@@ -3,7 +3,7 @@
 // et on vérifie la base reconstruite (schéma exact, comptes supprimés, tâches retirées, Storage vidé par son API, première
 // partie complète, administrateur, planification, session périmée).
 //
-//   CHECK_PG_URL=postgres://postgres:pw@localhost:54329/postgres SURVIVOR_TEST_DB_CONFIRM=oui-cest-une-base-de-test node scripts/check-reset.mjs
+//   CHECK_PG_URL=postgres://postgres:pw@localhost:54329/postgres IMPRO_TEST_DB_CONFIRM=oui-cest-une-base-de-test node scripts/check-reset.mjs
 //
 // Le Storage est un FAUX serveur HTTP (listBuckets / emptyBucket / deleteBucket) branché sur les tables de test: ce n'est
 // pas le Storage de Supabase. Aucun accès à un projet Supabase réel.
@@ -16,8 +16,8 @@ import pg from 'pg';
 import { SHIM_SQL } from './sql-harness.mjs';
 
 const admin = process.env.CHECK_PG_URL;
-if (!admin || process.env.SURVIVOR_TEST_DB_CONFIRM !== 'oui-cest-une-base-de-test') {
-  console.log('Refus: définir CHECK_PG_URL (serveur PostgreSQL de TEST jetable) et SURVIVOR_TEST_DB_CONFIRM=oui-cest-une-base-de-test.');
+if (!admin || process.env.IMPRO_TEST_DB_CONFIRM !== 'oui-cest-une-base-de-test') {
+  console.log('Refus: définir CHECK_PG_URL (serveur PostgreSQL de TEST jetable) et IMPRO_TEST_DB_CONFIRM=oui-cest-une-base-de-test.');
   process.exit(2);
 }
 const ROOT = new URL('..', import.meta.url).pathname;

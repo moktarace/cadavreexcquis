@@ -1,18 +1,18 @@
 # Organiser une jam Cases Impro sur Discord
 
-Cases Impro n'a besoin ni de bot ni de compte Discord: Discord sert seulement à la voix et au partage d'écran. Tout le jeu se passe dans Cadavre Exquis (`#/lab/cases-impro`).
+Cases Impro n'a besoin ni de bot ni de compte Discord: Discord sert seulement à la voix et au partage d'écran. Tout le jeu se passe dans Cases Impro.
 
 ## Avant la jam (5 minutes)
 
 - **Matériel**: un ordinateur pour l'animateur (deux onglets), les participants sur téléphone, tablette ou ordinateur. Un stylet aide, le doigt suffit.
 - **Réglages conseillés** pour 6 à 10 personnes: 4 cases, 3 minutes de dessin, 1 minute de vote. Pour une première partie d'essai: 4 joueurs, 4 cases.
-- Chaque participant peut régler son **pseudonyme** sur l'accueil du jeu: c'est celui qu'on verra sur l'écran.
+- Chaque participant peut régler son **pseudonyme** dans Réglages (ou sur l'écran d'invitation): c'est celui qu'on verra sur l'écran.
 - Garde le salon vocal pour les commentaires: les dessins restent secrets jusqu'à la révélation.
 
 ## Créer la salle
 
-1. Ouvre `#/lab/cases-impro` dans **le navigateur que tu utiliseras pour animer** (la régie ne marche que dans le navigateur qui a créé la salle).
-2. « Animer une partie en direct » → « Créer une salle »: thème (ou laisse vide pour un thème au hasard), nombre de cases, durées, « Je dessine aussi » (tu n'auras pas de voix en plus), thème secret si tu veux la surprise au lancement. Ces réglages restent modifiables tant que la partie n'est pas lancée.
+1. Ouvre Cases Impro (écran « Jouer ») dans **le navigateur que tu utiliseras pour animer** (la régie ne marche que dans le navigateur qui a créé la salle).
+2. Carte « Discord / Live » → « Ouvrir une salle live » puis « Créer la salle »: thème (ou laisse vide pour un thème au hasard), nombre de cases, durées, « Je dessine aussi » (tu n'auras pas de voix en plus), thème secret si tu veux la surprise au lancement. Ces réglages restent modifiables tant que la partie n'est pas lancée.
 3. Tu arrives dans la **régie**.
 
 ## Inviter

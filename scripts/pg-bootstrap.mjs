@@ -1,14 +1,14 @@
 // Prépare une base PostgreSQL de TEST jetable (réelle, avec plusieurs connexions) pour les recettes de concurrence:
 // schémas minimaux de Supabase (rôles, auth, storage) puis toutes les migrations. Ce n'est PAS Supabase.
-//   SURVIVOR_TEST_DB_URL=postgres://… SURVIVOR_TEST_DB_CONFIRM=oui-cest-une-base-de-test node scripts/pg-bootstrap.mjs
+//   IMPRO_TEST_DB_URL=postgres://… IMPRO_TEST_DB_CONFIRM=oui-cest-une-base-de-test node scripts/pg-bootstrap.mjs
 // Refuse de s'exécuter sans confirmation; ne lit jamais .env.local; à n'utiliser que sur une base vide.
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { GRANTS_SQL, SHIM_SQL, migrationFiles } from './sql-harness.mjs';
 
-const url = process.env.SURVIVOR_TEST_DB_URL;
-if (!url || process.env.SURVIVOR_TEST_DB_CONFIRM !== 'oui-cest-une-base-de-test') {
-  console.log('Refus: définir SURVIVOR_TEST_DB_URL (base de test vide) et SURVIVOR_TEST_DB_CONFIRM=oui-cest-une-base-de-test. Rien n\'a été exécuté.');
+const url = process.env.IMPRO_TEST_DB_URL;
+if (!url || process.env.IMPRO_TEST_DB_CONFIRM !== 'oui-cest-une-base-de-test') {
+  console.log('Refus: définir IMPRO_TEST_DB_URL (base de test vide) et IMPRO_TEST_DB_CONFIRM=oui-cest-une-base-de-test. Rien n\'a été exécuté.');
   process.exit(2);
 }
 const client = new pg.Client({ connectionString: url });

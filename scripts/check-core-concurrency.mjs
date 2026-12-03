@@ -3,13 +3,13 @@
 //
 // À lancer UNIQUEMENT sur une base de TEST jetable où les migrations de supabase/migrations sont appliquées
 // (npm run db:pg-bootstrap). Ce script ne lit jamais .env.local:
-//   SURVIVOR_TEST_DB_URL=postgres://... SURVIVOR_TEST_DB_CONFIRM=oui-cest-une-base-de-test node scripts/check-core-concurrency.mjs
+//   IMPRO_TEST_DB_URL=postgres://... IMPRO_TEST_DB_CONFIRM=oui-cest-une-base-de-test node scripts/check-core-concurrency.mjs
 // Il crée des utilisateurs factices dans auth.users et des lignes de test, supprimés à la fin.
 import pg from 'pg';
 
-const url = process.env.SURVIVOR_TEST_DB_URL;
-if (!url || process.env.SURVIVOR_TEST_DB_CONFIRM !== 'oui-cest-une-base-de-test') {
-  console.log('Refus: définir SURVIVOR_TEST_DB_URL (base de test) et SURVIVOR_TEST_DB_CONFIRM=oui-cest-une-base-de-test. Rien n\'a été exécuté.');
+const url = process.env.IMPRO_TEST_DB_URL;
+if (!url || process.env.IMPRO_TEST_DB_CONFIRM !== 'oui-cest-une-base-de-test') {
+  console.log('Refus: définir IMPRO_TEST_DB_URL (base de test) et IMPRO_TEST_DB_CONFIRM=oui-cest-une-base-de-test. Rien n\'a été exécuté.');
   process.exit(2);
 }
 const ROUNDS = Number(process.env.ROUNDS ?? 10);

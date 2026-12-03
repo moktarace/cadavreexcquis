@@ -1,17 +1,24 @@
 # Cases Impro — documentation technique
 
-Jeu expérimental de Cadavre Exquis (`#/lab/cases-impro`), inspiré de 4コマ妖精DX: **Dessiner. Voter. Recommencer.** Tous les dessinateurs dessinent la prochaine case d'une BD en même temps, les propositions sont révélées ensemble, chacun vote (jamais pour soi), la plus votée devient la « case survivante ». Personne n'est éliminé, seules les cases le sont. Deux modes sur **le même moteur**: asynchrone (matchmaking, délais de 12/24/48 h) et live (animateur, Discord ou vidéoprojecteur).
+Cases Impro est l'application entière, inspirée de 4コマ妖精DX: **Dessiner. Voter. Recommencer.** Tous les dessinateurs dessinent la prochaine case d'une BD en même temps, les propositions sont révélées ensemble, chacun vote (jamais pour soi), la plus votée devient la « case survivante ». Personne n'est éliminé, seules les cases le sont. Deux façons de jouer sur **le même moteur** : asynchrone (matchmaking, délais de 12/24/48 h) et live (animateur, Discord ou vidéoprojecteur).
 
-Le jeu classique et Survivor ne sont pas modifiés. Seules briques partagées: `profiles`, `themes`, le limiteur `survivor_hit`, `forbid_update`, la file `storage_deletions` + l'Edge Function `purge`, `enqueue_notification`, l'éditeur (`EditorWorkspace`) et le cache d'URL signées (paramétré, valeurs par défaut de Survivor inchangées).
+Le chantier F a supprimé tout le reste (Cadavre Exquis, Survivor, laboratoire, tampons, récompenses) et reconstruit le backend sur une base vide : voir [reset-and-rebuild.md](reset-and-rebuild.md).
 
 ## Architecture
 
 | Couche | Fichiers |
 |---|---|
-| Moteur (SQL, source de vérité) | `supabase/migrations/0019_impro_engine.sql` (tables, états, RPC), `0020_impro_live_timer.sql` (chrono, lecture par révision), `0021_impro_lifecycle.sql` (purge, rappels, orphelins), `0022_impro_async.sql` (matchmaking, limite, notifications, durcissements) |
-| Client | `src/impro/` — `api.ts` (RPC et Storage), `types.ts`, `steps.ts` (verbes, chronomètre, regroupement), `useGame.ts` (lecture par révision), `layout.ts` (grilles de l'écran de diffusion), `qr.ts`, `zip.ts`, `exports.ts` |
-| Écrans | `ImproPage.tsx` (routes), `Home.tsx`, `Join.tsx`, `Player.tsx` (+ éditeur), `Host.tsx` (régie), `Display.tsx` (diffusion), `ExportPanel.tsx`, `Rounds.tsx`, `impro.css` |
-| Notifications push | `supabase/functions/_shared/messages.ts` (types `impro_*`) |
+| Base commune (SQL) | `0001_core.sql` (profils, administrateurs, `rate_hit`, `forbid_update`), `0002_themes.sql` (banque de thèmes, sans calendrier) |
+| Moteur (SQL, source de vérité) | `0003_impro_engine.sql` : tables, états, RPC, chrono, lecture par révision, matchmaking |
+| Stockage et sécurité | `0004_storage.sql` : bucket privé `impro`, politiques, file `storage_deletions` |
+| Notifications | `0005_notifications.sql` : abonnements, file, silence, regroupement |
+| Cycle de vie | `0006_lifecycle.sql` : purge, rappels, orphelins, maintenance, `schedule_jobs` |
+| Edge Functions | `supabase/functions/dispatch` (envoi Web Push), `supabase/functions/purge` (retrait des fichiers), logique testée dans `_shared/` |
+| Client | `src/impro/` : `api.ts` (RPC et Storage), `types.ts`, `steps.ts`, `useGame.ts`, `useGames.tsx`, `images.tsx`, `layout.ts`, `qr.ts`, `zip.ts`, `exports.ts` |
+| Écrans | `src/App.tsx` + `src/app/router.ts` (routes) ; `src/impro/` : `Play.tsx` (Jouer), `Games.tsx` (Mes parties), `Join.tsx`, `Player.tsx` (+ éditeur), `Host.tsx` (régie), `Display.tsx` (diffusion) ; `src/pages/` : Réglages, Administration, anciens liens |
+| Éditeur | `src/editor/` : stylo, gomme, palette, annuler/rétablir, pot, sélection/déplacement, Mimo, texte, décor, tactile et Apple Pencil |
+
+Routes : `#/` (Jouer), `#/games`, `#/settings`, `#/admin`, `#/join/<jeton>`, `#/game/<id>`, `#/host/<id>`, `#/display/<jeton>`. Les anciens `#/lab/cases-impro/...` sont redirigés ; les liens du jeu classique et de Survivor ouvrent un écran qui explique qu'ils n'existent plus.
 
 Le serveur est l'autorité. **Aucune table n'est lisible ni modifiable par un client** (RLS activée, aucune politique); tout passe par des RPC `SECURITY DEFINER` (`search_path` figé) qui lisent `auth.uid()`. Les vues sont construites par `impro_view`, filtrées par l'étape et par le rôle.
 
@@ -50,7 +57,7 @@ Chaque transition est validée côté serveur (déclencheur `impro_games_guard`)
 | Lecture | `impro_get_game`, `impro_poll` (par révision), `impro_my_games` |
 | Diffusion | `impro_display_join` (jeton d'affichage), `impro_get_display`, `impro_poll(…, public)` |
 | Storage | politiques `impro_can_upload` / `impro_can_read_file` (bucket privé `impro`, PNG ≤ 256 Ko) |
-| Serveur seul (`service_role`) | `impro_advance_due`, `impro_purge_due`, `impro_enqueue_reminders`, `impro_queue_orphans` |
+| Serveur seul (`service_role`) | `impro_advance_due`, `impro_purge_due`, `impro_enqueue_reminders`, `impro_queue_orphans`, `schedule_jobs` |
 
 ## Règles et règles de secours
 
@@ -75,7 +82,7 @@ Décisions prises sans spécification préalable (toutes centralisées dans `imp
 
 ## Données éphémères
 
-À la fin d'une partie (terminée, annulée ou abandonnée), `expires_at` = fin + 48 h. Un rappel unique est envoyé environ 24 h avant. `impro_purge_due()` met en file **tous** les fichiers (retenus et rejetés) dans la même transaction que la suppression des lignes graphiques; l'Edge Function `purge` (tâche `cl-storage`) les retire ensuite du Storage. La partie passe `expired`; sont conservés le thème, les dates, le mode, les joueurs et des compteurs (`stats`). Dès `expired`, plus aucune API ne sert un dessin, même avant le retrait des fichiers. **Rien n'est supprimé tant que la purge n'est pas armée** (`select enable_expiry_purge(true);`, même garde-fou que le jeu classique).
+À la fin d'une partie (terminée, annulée ou abandonnée), `expires_at` = fin + 48 h. Un rappel unique est envoyé environ 24 h avant. `impro_purge_due()` met en file **tous** les fichiers (retenus et rejetés) dans la même transaction que la suppression des lignes graphiques; l'Edge Function `purge` (tâche `impro-storage`) les retire ensuite du Storage. La partie passe `expired`; sont conservés le thème, les dates, le mode, les joueurs et des compteurs (`stats`). Dès `expired`, plus aucune API ne sert un dessin, même avant le retrait des fichiers. **Rien n'est supprimé tant que la purge n'est pas armée** (`select enable_expiry_purge(true);`, garde-fou `purge_state`).
 
 Limites: fichiers déjà téléchargés, captures d'écran et sauvegardes techniques de Supabase échappent à la suppression; une adresse de lecture déjà émise (10 min) reste valable jusqu'à son échéance tant que le fichier n'est pas retiré. Aucun export n'est généré côté serveur (PNG et ZIP sont produits sur l'appareil).
 
@@ -96,19 +103,15 @@ Partie de 16 joueurs × 16 cases (256 propositions), PostgreSQL réel: `impro_po
 
 | Niveau | Commande | Contenu |
 |---|---|---|
-| SQL (PGlite) | `npm run db:impro` | 69 contrôles: moteur, états, votes, secours, live, diffusion, stockage, cycle de vie, async, audit de sécurité |
-| SQL (PostgreSQL réel) | `CHECK_PG_URL=… SURVIVOR_TEST_DB_CONFIRM=oui-cest-une-base-de-test npm run db:impro` | mêmes 69 contrôles sur un vrai serveur de test jetable |
-| Concurrence réelle | `npm run db:pg-bootstrap` puis `npm run db:impro-concurrency` (et `db:concurrency` pour Survivor) | envois, votes, échéances, clics de régie, matchmaking à 8 joueurs, purges simultanées sur plusieurs connexions |
-| Existant | `npm run db:check` | 201 contrôles du jeu classique et de Survivor, inchangés |
-| Client | `npx vitest run` | routes, QR (décodé par un lecteur indépendant), ZIP (relu et `unzip -t`), plan d'export, grilles, rythme de lecture, contrats avec la base |
-| Navigateurs | `npm run e2e:impro`, `e2e:impro-async`, `e2e:impro-display`, `node scripts/e2e-pages.mjs` | contextes indépendants (régie, téléphones tactiles, écran de diffusion), parties complètes, exports, purge simulée, 16 joueurs × 16 cases à trois tailles d'écran; `PW_BROWSER=webkit` pour le moteur de Safari |
+| Unitaires | `npm test` | routes et anciens liens, session (compte supprimé, hors connexion), appels serveur, QR, ZIP, exports, grilles, éditeur, Mimo, texte, décor, push, Edge (`_shared`), garde-fous de la remise à zéro |
+| SQL (PGlite) | `npm run db:check` | `check-core.mjs` (15 : inventaire du schéma, profils, administrateurs, limiteur, thèmes, notifications, file de fichiers, maintenance, planification, droits) et `check-impro.mjs` (68 : moteur, états, votes, secours, live, diffusion, stockage, cycle de vie, async, audit de sécurité) |
+| SQL (PostgreSQL réel) | `CHECK_PG_URL=… IMPRO_TEST_DB_CONFIRM=oui-cest-une-base-de-test npm run db:check` | les mêmes contrôles sur un vrai serveur de test jetable (base `chk_<horodatage>` créée puis supprimée) |
+| Concurrence réelle | `npm run db:pg-bootstrap` (base de test vide) puis `npm run db:impro-concurrency` et `npm run db:core-concurrency` | envois, votes, échéances, clics de régie, purges simultanées ; limiteur, réservation des fichiers, file de notifications, regroupement |
+| Remise à zéro | `npm run db:reset-check` | répétition complète sur PostgreSQL réel de test (voir [reset-and-rebuild.md](reset-and-rebuild.md)) |
+| Navigateurs | `npm run e2e:product`, `e2e:impro`, `e2e:impro-async`, `e2e:impro-display`, `e2e:pages` | produit complet, anciens liens, session périmée, administration, parties live et asynchrone, exports, purge simulée, 16 joueurs × 16 cases, build sous `/<dépôt>/` et manifeste ; `PW_BROWSER=webkit` pour le moteur de Safari |
 
 Les tests de navigateur utilisent la vraie application et le vrai SQL derrière un **faux** serveur HTTP (`scripts/e2e-server.mjs`). Ni Supabase, ni GoTrue, ni PostgREST, ni Storage réels ne sont testés. Playwright et PostgreSQL de test s'installent hors du dépôt (`PW_DIR`, base jetable).
 
-## Mise en service (opérations manuelles)
+## Mise en service
 
-1. Appliquer les migrations 0019 à 0022 sur le projet Supabase.
-2. Déployer les Edge Functions `purge` et `dispatch` (comme pour le jeu classique) et vérifier que la tâche `cl-storage` (`schedule_expiry`, migration 0009) existe.
-3. `select schedule_impro();` (tâches `cl-impro-advance` chaque minute, `cl-impro-lifecycle` toutes les 5 min, `cl-impro-orphans` chaque nuit).
-4. `select enable_expiry_purge(true);` **seulement** quand les suppressions doivent être effectives.
-5. Aucune migration n'est destructive; rien n'est appliqué automatiquement.
+Voir le README (« Supabase depuis une base vide ») pour un nouveau projet, et [reset-and-rebuild.md](reset-and-rebuild.md) pour effacer un projet existant. En résumé : migrations (`npm run db:apply -- --seed`), Edge Functions `purge` et `dispatch`, `select public.schedule_jobs(...)`, `select public.grant_admin('<uuid>')`, puis `select public.enable_expiry_purge(true)` quand les suppressions doivent être effectives.

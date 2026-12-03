@@ -1,5 +1,5 @@
 // Mesure le coût des lectures d'une grosse partie live (16 joueurs, 16 cases, 256 propositions): temps par appel et taille des réponses.
-// PGlite par défaut; sur PostgreSQL de test avec CHECK_PG_URL + SURVIVOR_TEST_DB_CONFIRM (voir sql-harness.mjs).
+// PGlite par défaut; sur PostgreSQL de test avec CHECK_PG_URL + IMPRO_TEST_DB_CONFIRM (voir sql-harness.mjs).
 import { boot } from './sql-harness.mjs';
 
 const names = Array.from({ length: 16 }, (_, i) => `p${i}`);
