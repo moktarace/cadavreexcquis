@@ -5,7 +5,7 @@ import { boot } from './sql-harness.mjs';
 const names = Array.from({ length: 16 }, (_, i) => `p${i}`);
 const { db, as, users, close } = await boot(names);
 const rpc = async (u, fn, args = []) => {
-  await db.exec('delete from survivor_rate_limits');
+  await db.exec('delete from rate_limits');
   return (await as(users[u], `select public.${fn}(${args.map((_, i) => `$${i + 1}`)}) r`, args))[0].r;
 };
 const t = async (label, n, fn) => {

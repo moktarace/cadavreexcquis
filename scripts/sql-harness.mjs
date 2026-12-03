@@ -16,14 +16,23 @@ export const SHIM_SQL = `
   alter table storage.objects enable row level security;
   create function storage.foldername(name text) returns text[] language sql as $$ select string_to_array(name, '/') $$;
   grant usage on schema auth, storage to authenticated, anon;
+  -- Privilèges par défaut de Supabase: tout objet créé dans public est ouvert à anon, authenticated et service_role.
+  -- Ce sont donc les REVOKE et les politiques RLS des migrations qui ferment l'accès (comme en production).
+  grant usage on schema public to anon, authenticated, service_role;
+  alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+  alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
+  alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+  -- pg_cron: simple journal des tâches planifiées (la planification réelle n'est pas exécutée).
+  create schema cron;
+  create table cron.job(jobname text primary key, schedule text, command text);
+  create function cron.schedule(n text, s text, c text) returns bigint language sql as $$
+    insert into cron.job values (n, s, c) on conflict (jobname) do update set schedule = excluded.schedule, command = excluded.command returning 1::bigint $$;
+  create function cron.unschedule(n text) returns boolean language plpgsql as $$
+    begin delete from cron.job where jobname = n; if not found then raise exception 'could not find job'; end if; return true; end $$;
 `;
 
 /** Équivalent des privilèges par défaut de Supabase, appliqué après les migrations. */
 export const GRANTS_SQL = `
-  grant usage on schema public to anon, authenticated, service_role;
-  grant all on all tables in schema public to authenticated, service_role;
-  grant select on all tables in schema public to anon;
-  grant all on all functions in schema public to service_role;
   grant select, insert, update, delete on storage.objects to authenticated;
 `;
 

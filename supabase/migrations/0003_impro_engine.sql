@@ -1,7 +1,8 @@
--- Cases Impro (laboratoire): moteur commun aux modes Asynchrone et Live (Discord). Migration additive: aucune table existante
--- n'est modifiée; tout est préfixé `impro_`. Dépendances: `profiles`, `themes`, `survivor_hit` (limiteur d'appels).
+-- Cases Impro — moteur de jeu commun aux modes Asynchrone et Live (Discord).
 -- Le serveur est l'autorité: tables fermées aux clients (RLS sans politique, aucun droit), toute lecture et écriture passe par
 -- des RPC SECURITY DEFINER qui lisent l'identité dans auth.uid(). Les délais utilisent now() (heure serveur).
+-- Tout est préfixé `impro_`. Dépendances: `profiles`, `themes`, `rate_hit` (0001, 0002) et, à l'exécution seulement,
+-- `enqueue_notification` (0005).
 --
 -- Cycle d'une case:  drawing → (reveal) → voting → (result) → drawing (case suivante) | finished
 --   Async: drawing → voting → case suivante, sans étapes `reveal` ni `result` (tout avance seul, par délai ou par complétion).
@@ -10,19 +11,20 @@
 -- Règles de secours (documentées dans le README):
 --   * aucune proposition: la case est rejouée (nouveau délai); deux tours vides consécutifs → partie abandonnée;
 --   * une seule proposition: retenue d'office (méthode 'sole');
---   * plusieurs propositions et aucun vote: la proposition affichée en premier (lettre A) est retenue (méthode 'fallback'), l'ordre
---     d'affichage étant tiré une fois au hasard côté serveur;
+--   * plusieurs propositions et aucun vote: la proposition affichée en premier (lettre A) est retenue (méthode 'fallback'),
+--     l'ordre d'affichage étant tiré une fois au hasard côté serveur;
 --   * égalité: tirage au sort côté serveur parmi les premières (méthode 'tiebreak'), enregistré une seule fois;
 --   * async: un joueur qui ne dessine ni ne vote pendant deux tours consécutifs est considéré absent et ne bloque plus personne;
---   * async: moins de deux joueurs actifs → partie abandonnée; aucune activité pendant 7 jours → abandonnée.
--- NON DÉPLOYÉ: à valider avec `npm run db:check` puis sur une base de test (voir README).
+--   * async: moins de deux joueurs actifs → partie abandonnée; aucune activité pendant 7 jours → abandonnée;
+--   * matchmaking: demandes identiques seulement (cases, joueurs, délai), file sérialisée par verrou consultatif;
+--   * async: au plus 6 parties en cours par joueur (impro_rules → async.max_active).
 
 -- ───────────── Paramètres (source unique, lus par le client via impro_rules()) ─────────────
 create function public.impro_rules() returns jsonb language sql immutable as $$
   select jsonb_build_object(
     'players', jsonb_build_object('async_min', 3, 'async_max', 10, 'async_default', 4, 'live_min', 2, 'live_max', 16, 'live_default', 8),
     'total_cases', jsonb_build_object('options', jsonb_build_array(4, 8, 16), 'default', 4, 'min', 2, 'max', 16),
-    'async', jsonb_build_object('hours_options', jsonb_build_array(12, 24, 48), 'draw_hours', 24, 'vote_hours', 24, 'lobby_hours', 24, 'absent_after_rounds', 2),
+    'async', jsonb_build_object('hours_options', jsonb_build_array(12, 24, 48), 'draw_hours', 24, 'vote_hours', 24, 'lobby_hours', 24, 'absent_after_rounds', 2, 'max_active', 6),
     'live', jsonb_build_object('draw_seconds', 180, 'vote_seconds', 60, 'draw_min', 30, 'draw_max', 3600, 'vote_min', 15, 'vote_max', 600, 'grace_seconds', 3),
     'empty_rounds_max', 2,
     'retention_hours', 48,
@@ -69,6 +71,8 @@ create table public.impro_games (
   expires_at     timestamptz,
   reminder_at    timestamptz,
   purged_at      timestamptz,
+  -- Compteurs conservés après la suppression des dessins (voir impro_purge_due).
+  stats          jsonb,
   ended_reason   text check (ended_reason in ('completed', 'cancelled', 'inactive', 'no_players', 'not_enough_players')),
   last_activity_at timestamptz not null default now(),
   check (min_players <= max_players),
@@ -226,12 +230,22 @@ alter table public.impro_results enable row level security;
 alter table public.impro_viewers enable row level security;
 revoke all on public.impro_games, public.impro_players, public.impro_proposals, public.impro_votes, public.impro_results, public.impro_viewers from anon, authenticated;
 
--- ───────────── Fonctions internes (jamais appelables par un client) ─────────────
-
--- Hook de notification (notifications Web Push): sans effet tant que la migration des notifications n'est pas appliquée.
+-- Notifications Web Push d'une partie asynchrone (le live se joue en présence: rien). Un seul message par événement et par joueur, jamais
+-- à celui qui vient d'agir; la case survivante est annoncée par le message « nouvelle case » (ou par celui de fin de partie).
 create function public.impro_notify(p_game uuid, p_kind text) returns void language plpgsql security definer set search_path = public as $$
+declare g public.impro_games; v_kind text; p record;
 begin
-  null;
+  select * into g from public.impro_games where id = p_game;
+  if not found or g.mode <> 'async' then return; end if;
+  v_kind := case p_kind
+              when 'drawing' then case when g.position <= 1 then 'impro_started' else 'impro_draw' end
+              when 'voting' then 'impro_vote'
+              when 'finished' then 'impro_finished'
+            end;
+  if v_kind is null then return; end if;
+  for p in select user_id from public.impro_players where game_id = p_game and status = 'active' and user_id is distinct from auth.uid() loop
+    perform public.enqueue_notification(p.user_id, v_kind, 'impro:' || p_game || ':' || v_kind, '/#/game/' || p_game);
+  end loop;
 end $$;
 
 create function public.impro_can_see(p_game uuid, p_uid uuid) returns boolean language sql stable security definer set search_path = public as $$
@@ -276,7 +290,7 @@ begin
   end if;
 end $$;
 
--- Ajoute un joueur (partie déjà verrouillée). Sans effet s'il est déjà actif.
+-- Ajoute un joueur; la limite de parties asynchrones en cours ne bloque jamais un joueur déjà inscrit.
 create function public.impro_add_player(p_game uuid, p_uid uuid) returns void language plpgsql security definer set search_path = public as $$
 declare g public.impro_games; me public.impro_players;
 begin
@@ -285,6 +299,11 @@ begin
   if found and me.status = 'active' then return; end if;
   if found and g.mode = 'async' then raise exception 'LEFT_GAME'; end if;
   if public.impro_active_count(p_game) >= g.max_players then raise exception 'GAME_FULL'; end if;
+  if g.mode = 'async' and (select count(*) from public.impro_players p join public.impro_games x on x.id = p.game_id
+       where p.user_id = p_uid and p.status = 'active' and x.mode = 'async' and x.status in ('lobby', 'drawing', 'voting') and x.id <> p_game)
+     >= (public.impro_rules() -> 'async' ->> 'max_active')::int then
+    raise exception 'ASYNC_LIMIT';
+  end if;
   if found then
     update public.impro_players set status = 'active', left_reason = null, left_at = null, idle_rounds = 0 where game_id = p_game and user_id = p_uid;
   else
@@ -620,7 +639,7 @@ begin
   if p_mode not in ('async', 'live') then raise exception 'INVALID_MODE'; end if;
   if p_visibility not in ('open', 'invite') or (p_mode = 'live' and p_visibility <> 'invite') then raise exception 'INVALID_CONFIG'; end if;
   if v_theme is not null and char_length(v_theme) > 120 then raise exception 'INVALID_CONFIG'; end if;
-  perform public.survivor_hit(v_uid, 'impro_create', 8, 3600);
+  perform public.rate_hit(v_uid, 'impro_create', 8, 3600);
   v_max := coalesce(p_max_players, (r -> 'players' ->> case p_mode when 'async' then 'async_default' else 'live_default' end)::int);
   v_draw := coalesce(p_draw_seconds, case p_mode when 'async' then (r -> 'async' ->> 'draw_hours')::int * 3600 else (r -> 'live' ->> 'draw_seconds')::int end);
   v_vote := coalesce(p_vote_seconds, case p_mode when 'async' then (r -> 'async' ->> 'vote_hours')::int * 3600 else (r -> 'live' ->> 'vote_seconds')::int end);
@@ -628,7 +647,7 @@ begin
   v_min := (r -> 'players' ->> case p_mode when 'async' then 'async_min' else 'live_min' end)::int;
   insert into public.impro_games (mode, visibility, host_id, host_plays, theme, theme_secret, total_cases, min_players, max_players, draw_seconds, vote_seconds, deadline_at)
   values (p_mode, p_visibility, v_uid, p_mode = 'async' or coalesce(p_host_plays, true),
-          coalesce(v_theme, (select text from public.themes where in_bank and retired_at is null order by random() limit 1), 'Sans thème'),
+          coalesce(v_theme, (select text from public.themes order by random() limit 1), 'Sans thème'),
           coalesce(p_theme_secret, false) and p_mode = 'live', p_total, v_min, v_max, v_draw, v_vote,
           case when p_mode = 'async' then now() + make_interval(hours => (r -> 'async' ->> 'lobby_hours')::int) end)
   returning id into v_id;
@@ -662,11 +681,14 @@ begin
   return public.impro_result('updated', p_game, v_uid);
 end $$;
 
--- Ce qu'un lien révèle avant d'être accepté: le mode, le thème (sauf s'il est tenu secret), le pseudonyme de l'animateur, rien d'autre.
+-- Durcissements (audit): aperçu d'invitation limité en fréquence (anti-abus; les appels qui échouent annulent leur transaction donc ne
+-- sont pas comptés: la sécurité des liens repose sur l'entropie des jetons, 256 bits), dépôt de fichiers borné par joueur et par partie
+-- (aucune écriture illimitée dans le Storage) et chemin strictement conforme (identifiants au format UUID).
 create function public.impro_peek_invite(p_token text) returns jsonb language plpgsql security definer set search_path = public as $$
 declare v_uid uuid := auth.uid(); g public.impro_games;
 begin
   if v_uid is null then raise exception 'NOT_AUTHENTICATED'; end if;
+  perform public.rate_hit(v_uid, 'impro_peek', 30, 60);
   select * into g from public.impro_games where invite_token = p_token;
   if not found then raise exception 'INVITE_NOT_FOUND'; end if;
   perform public.impro_tick(g.id);
@@ -685,7 +707,7 @@ create function public.impro_join(p_token text) returns jsonb language plpgsql s
 declare v_uid uuid := auth.uid(); g public.impro_games; v_id uuid;
 begin
   if v_uid is null then raise exception 'NOT_AUTHENTICATED'; end if;
-  perform public.survivor_hit(v_uid, 'impro_join', 20, 60);
+  perform public.rate_hit(v_uid, 'impro_join', 20, 60);
   select id into v_id from public.impro_games where invite_token = p_token;
   if v_id is null then raise exception 'INVITE_NOT_FOUND'; end if;
   select * into g from public.impro_games where id = v_id for update;
@@ -752,7 +774,7 @@ create function public.impro_host_step(p_game uuid, p_step text, p_position int 
 declare v_uid uuid := auth.uid(); g public.impro_games;
 begin
   if v_uid is null then raise exception 'NOT_AUTHENTICATED'; end if;
-  perform public.survivor_hit(v_uid, 'impro_host', 60, 60);
+  perform public.rate_hit(v_uid, 'impro_host', 60, 60);
   select * into g from public.impro_games where id = p_game for update;
   if not found or g.host_id <> v_uid then raise exception 'GAME_NOT_FOUND'; end if;
   if g.mode <> 'live' then raise exception 'NOT_LIVE'; end if;
@@ -774,7 +796,7 @@ create function public.impro_submit_proposal(p_game uuid, p_position int, p_subm
 declare v_uid uuid := auth.uid(); g public.impro_games; o record;
 begin
   if v_uid is null then raise exception 'NOT_AUTHENTICATED'; end if;
-  perform public.survivor_hit(v_uid, 'impro_submit', 12, 60);
+  perform public.rate_hit(v_uid, 'impro_submit', 12, 60);
   select * into g from public.impro_games where id = p_game for update;
   if not found or not public.impro_can_see(p_game, v_uid) then raise exception 'GAME_NOT_FOUND'; end if;
   if exists (select 1 from public.impro_proposals where game_id = p_game and submission_id = p_submission) then
@@ -806,7 +828,7 @@ create function public.impro_vote(p_game uuid, p_position int, p_proposal uuid) 
 declare v_uid uuid := auth.uid(); g public.impro_games; x public.impro_proposals; v_prev uuid;
 begin
   if v_uid is null then raise exception 'NOT_AUTHENTICATED'; end if;
-  perform public.survivor_hit(v_uid, 'impro_vote', 30, 60);
+  perform public.rate_hit(v_uid, 'impro_vote', 30, 60);
   select * into g from public.impro_games where id = p_game for update;
   if not found or not public.impro_can_see(p_game, v_uid) then raise exception 'GAME_NOT_FOUND'; end if;
   select proposal_id into v_prev from public.impro_votes where game_id = p_game and position = p_position and voter_id = v_uid;
@@ -831,7 +853,7 @@ create function public.impro_get_game(p_game uuid) returns jsonb language plpgsq
 declare v_uid uuid := auth.uid(); v jsonb;
 begin
   if v_uid is null then raise exception 'NOT_AUTHENTICATED'; end if;
-  perform public.survivor_hit(v_uid, 'impro_get', 240, 60);
+  perform public.rate_hit(v_uid, 'impro_get', 240, 60);
   if not public.impro_can_see(p_game, v_uid) then raise exception 'GAME_NOT_FOUND'; end if;
   perform public.impro_tick(p_game);
   v := public.impro_view(p_game, v_uid);
@@ -844,7 +866,7 @@ create function public.impro_display_join(p_token text) returns jsonb language p
 declare v_uid uuid := auth.uid(); v_id uuid;
 begin
   if v_uid is null then raise exception 'NOT_AUTHENTICATED'; end if;
-  perform public.survivor_hit(v_uid, 'impro_display', 30, 60);
+  perform public.rate_hit(v_uid, 'impro_display', 30, 60);
   select id into v_id from public.impro_games where display_token = p_token;
   if v_id is null then raise exception 'GAME_NOT_FOUND'; end if;
   perform 1 from public.impro_games where id = v_id for update;
@@ -861,7 +883,7 @@ create function public.impro_get_display(p_game uuid) returns jsonb language plp
 declare v_uid uuid := auth.uid(); v jsonb;
 begin
   if v_uid is null then raise exception 'NOT_AUTHENTICATED'; end if;
-  perform public.survivor_hit(v_uid, 'impro_get', 240, 60);
+  perform public.rate_hit(v_uid, 'impro_get', 240, 60);
   if not (exists (select 1 from public.impro_viewers where game_id = p_game and user_id = v_uid)
           or exists (select 1 from public.impro_games where id = p_game and host_id = v_uid)) then
     raise exception 'GAME_NOT_FOUND';
@@ -888,33 +910,95 @@ begin
   end loop;
 end $$;
 
--- ───────────── Stockage privé des dessins ─────────────
-insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('impro', 'impro', false, 262144, array['image/png'])
-on conflict (id) do nothing;
-
--- Chemin: <joueur>/<partie>/<soumission>.png. Seul un joueur actif dépose, pendant la phase de dessin.
-create function public.impro_can_upload(p_name text) returns boolean language plpgsql stable security definer set search_path = public as $$
-declare v_game uuid; g public.impro_games;
+-- Recherche d'une partie publique: rejoint le plus ancien salon ouvert de même configuration, sinon en crée un. Idempotent (un salon déjà
+-- rejoint est renvoyé). La file de chaque configuration est sérialisée (verrou consultatif), puis les salons candidats sont verrouillés
+-- sans attendre (SKIP LOCKED): ni salon orphelin créé en double, ni joueur placé deux fois.
+create function public.impro_matchmake(p_total int default 4, p_max int default 4, p_hours int default 24) returns jsonb language plpgsql security definer set search_path = public as $$
+declare v_uid uuid := auth.uid(); v_id uuid; c record; v_created jsonb; v_secs int;
 begin
-  if p_name !~ '^[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}\.png$' then return false; end if;
-  v_game := (storage.foldername(p_name))[2]::uuid;
-  select * into g from public.impro_games where id = v_game;
-  return found and (storage.foldername(p_name))[1] = auth.uid()::text and g.status = 'drawing'
-     and exists (select 1 from public.impro_players where game_id = v_game and user_id = auth.uid() and status = 'active');
+  if v_uid is null then raise exception 'NOT_AUTHENTICATED'; end if;
+  perform public.rate_hit(v_uid, 'impro_mm', 30, 60);
+  if p_hours is null or p_hours not between 1 and 48 then raise exception 'INVALID_CONFIG'; end if;
+  v_secs := p_hours * 3600;
+  perform public.impro_validate_config('async', p_total, p_max, v_secs, v_secs);
+  perform pg_advisory_xact_lock(hashtextextended('impro:mm:' || p_total || ':' || p_max || ':' || p_hours, 0));
+
+  select g.id into v_id from public.impro_games g join public.impro_players p on p.game_id = g.id and p.user_id = v_uid and p.status = 'active'
+   where g.mode = 'async' and g.visibility = 'open' and g.status = 'lobby' and g.total_cases = p_total and g.max_players = p_max and g.draw_seconds = v_secs
+   order by g.created_at limit 1;
+  if v_id is not null then return public.impro_result('searching', v_id, v_uid); end if;
+
+  for c in select g.id from public.impro_games g
+            where g.mode = 'async' and g.visibility = 'open' and g.status = 'lobby' and g.total_cases = p_total and g.max_players = p_max
+              and g.draw_seconds = v_secs and g.deadline_at > now() and g.host_id <> v_uid
+              and public.impro_active_count(g.id) < g.max_players
+            order by g.created_at limit 20
+            for update skip locked loop
+    perform public.impro_add_player(c.id, v_uid);
+    if public.impro_active_count(c.id) >= p_max then perform public.impro_start_locked(c.id); end if;
+    return public.impro_result('joined', c.id, v_uid);
+  end loop;
+
+  v_created := public.impro_create_game('async', 'open', null, p_total, p_max, v_secs, v_secs, true, false);
+  return jsonb_set(v_created, '{outcome}', '"created"');
 end $$;
 
--- Lecture: ses propres envois, et les propositions déjà révélées d'une partie que l'on peut voir (joueur, animateur, écran).
-create function public.impro_can_read_file(p_name text) returns boolean language sql stable security definer set search_path = public as $$
-  select (storage.foldername(p_name))[1] = auth.uid()::text
-      or exists (select 1 from public.impro_proposals x where x.image_path = p_name and x.label is not null and public.impro_can_see(x.game_id, auth.uid()))
-$$;
+-- Régie live: met le chronomètre de l'étape en pause, le reprend, ou ajoute du temps (même s'il est écoulé: les envois et les votes
+-- rouvrent alors). Le chronomètre ne change jamais d'étape à lui seul: c'est l'animateur qui décide (impro_host_step).
+create function public.impro_host_timer(p_game uuid, p_action text, p_seconds int default null) returns jsonb language plpgsql security definer set search_path = public as $$
+declare v_uid uuid := auth.uid(); g public.impro_games; v_left int;
+begin
+  if v_uid is null then raise exception 'NOT_AUTHENTICATED'; end if;
+  perform public.rate_hit(v_uid, 'impro_host', 60, 60);
+  select * into g from public.impro_games where id = p_game for update;
+  if not found or g.host_id <> v_uid then raise exception 'GAME_NOT_FOUND'; end if;
+  if g.mode <> 'live' then raise exception 'NOT_LIVE'; end if;
+  if p_action not in ('pause', 'resume', 'add') then raise exception 'INVALID_CONFIG'; end if;
+  if g.status not in ('drawing', 'voting') then raise exception 'ILLEGAL_PHASE'; end if;
 
--- Ni mise à jour ni suppression par un client: un dessin envoyé est définitif (la purge passe par la file `storage_deletions`).
-create policy storage_impro_insert on storage.objects for insert to authenticated
-  with check (bucket_id = 'impro' and public.impro_can_upload(name));
-create policy storage_impro_read on storage.objects for select to authenticated
-  using (bucket_id = 'impro' and public.impro_can_read_file(name));
+  if p_action = 'pause' then
+    if g.paused_left is null then
+      v_left := greatest(0, ceil(extract(epoch from g.deadline_at - now()))::int);
+      update public.impro_games set paused_left = v_left, deadline_at = null where id = p_game;
+    end if;
+  elsif p_action = 'resume' then
+    if g.paused_left is not null then
+      update public.impro_games set deadline_at = now() + make_interval(secs => g.paused_left), paused_left = null where id = p_game;
+    end if;
+  else
+    if p_seconds is null or p_seconds not between 10 and 600 then raise exception 'INVALID_CONFIG'; end if;
+    if g.paused_left is not null then
+      update public.impro_games set paused_left = g.paused_left + p_seconds where id = p_game;
+    else
+      -- Un chronomètre écoulé repart de maintenant; sinon le temps s'ajoute à ce qui reste.
+      update public.impro_games set deadline_at = greatest(deadline_at, now()) + make_interval(secs => p_seconds) where id = p_game;
+    end if;
+  end if;
+  return public.impro_result('timer', p_game, v_uid);
+end $$;
+
+-- Lecture par révision: si la partie n'a pas changé depuis `p_rev`, seule l'horloge du serveur est renvoyée (les clients
+-- interrogent souvent et ne retéléchargent la vue que si elle a évolué). `p_public`: écran de diffusion.
+create function public.impro_poll(p_game uuid, p_rev bigint default null, p_public boolean default false) returns jsonb language plpgsql security definer set search_path = public as $$
+declare v_uid uuid := auth.uid(); v_rev bigint;
+begin
+  if v_uid is null then raise exception 'NOT_AUTHENTICATED'; end if;
+  perform public.rate_hit(v_uid, 'impro_get', 240, 60);
+  if p_public then
+    if not (exists (select 1 from public.impro_viewers where game_id = p_game and user_id = v_uid)
+            or exists (select 1 from public.impro_games where id = p_game and host_id = v_uid)) then
+      raise exception 'GAME_NOT_FOUND';
+    end if;
+  elsif not public.impro_can_see(p_game, v_uid) then
+    raise exception 'GAME_NOT_FOUND';
+  end if;
+  perform public.impro_tick(p_game);
+  select rev into v_rev from public.impro_games where id = p_game;
+  if p_rev is not null and p_rev = v_rev then
+    return jsonb_build_object('unchanged', true, 'rev', v_rev, 'server_now', now());
+  end if;
+  return public.impro_view(p_game, v_uid, p_public);
+end $$;
 
 -- ───────────── Droits d'exécution: tout est fermé, sauf l'API publique ─────────────
 do $$
@@ -924,8 +1008,8 @@ begin
             where n.nspname = 'public' and p.proname like 'impro\_%' loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);
     if f.proname = any (array['impro_rules', 'impro_create_game', 'impro_update_config', 'impro_peek_invite', 'impro_join', 'impro_leave',
-        'impro_start', 'impro_cancel', 'impro_host_step', 'impro_submit_proposal', 'impro_vote', 'impro_get_game', 'impro_display_join',
-        'impro_get_display', 'impro_my_games', 'impro_can_upload', 'impro_can_read_file']) then
+        'impro_start', 'impro_cancel', 'impro_host_step', 'impro_host_timer', 'impro_submit_proposal', 'impro_vote', 'impro_get_game',
+        'impro_poll', 'impro_display_join', 'impro_get_display', 'impro_my_games', 'impro_matchmake']) then
       execute format('grant execute on function %s to authenticated', f.sig);
     end if;
     if f.proname = 'impro_advance_due' then

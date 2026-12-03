@@ -1,6 +1,6 @@
 // Banque de thèmes: supabase/themes.json est la source des titres.
 //  npm run db:themes            affiche la commande SQL d'import (à coller dans l'éditeur SQL: les doublons sont ignorés)
-//  npm run db:themes -- --seed  régénère supabase/migrations/0012_theme_bank_seed.sql (premier chargement de la banque)
+//  npm run db:themes -- --seed  régénère supabase/seed.sql (premier chargement de la banque, à lancer après les migrations)
 import { readFileSync, writeFileSync } from 'node:fs';
 
 interface Entry {
@@ -16,11 +16,11 @@ const call = `select public.import_theme_bank($themes$${items}$themes$::jsonb, '
 
 if (process.argv.includes('--seed')) {
   const header = `-- GÉNÉRÉ par \`npm run db:themes -- --seed\` à partir de supabase/themes.json: ne pas modifier à la main.
--- Premier chargement de la banque (titres originaux, non issus de matchs) puis tirage des semaines à venir:
--- la semaine en cours et les semaines passées ne changent pas, le prochain lundi ouvre le premier carton.
+-- Premier chargement de la banque de thèmes (titres originaux, non issus de matchs). À exécuter APRÈS les migrations;
+-- relançable sans risque (les doublons sont ignorés).
 `;
-  writeFileSync(new URL('../supabase/migrations/0012_theme_bank_seed.sql', import.meta.url), `${header}${call}\n`);
-  console.log(`supabase/migrations/0012_theme_bank_seed.sql régénéré (${bank.themes.length} titres)`);
+  writeFileSync(new URL('../supabase/seed.sql', import.meta.url), `${header}${call}\n`);
+  console.log(`supabase/seed.sql régénéré (${bank.themes.length} titres)`);
 } else {
   console.log(call);
 }

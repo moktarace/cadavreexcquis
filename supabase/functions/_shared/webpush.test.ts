@@ -21,7 +21,7 @@ describe('chiffrement Web Push (bibliothèque réellement utilisée par la fonct
         auth: authSecret.toString('base64url'),
       },
     };
-    const message = buildMessage('continuation', 3, { url: '/#/case/xyz' });
+    const message = buildMessage('impro_vote', 3, { url: '/#/game/xyz' });
 
     const request = webpush.generateRequestDetails(subscription, JSON.stringify(message), {
       vapidDetails: { subject: 'mailto:test@example.com', publicKey: vapid.publicKey, privateKey: vapid.privateKey },

@@ -3,7 +3,7 @@ import { dispatch, timingSafeEqual, type Claimed, type Deps } from './dispatch.t
 
 const row = (n: string, s: string, over: Partial<Claimed> = {}): Claimed => ({
   notification_id: n,
-  kind: 'continuation',
+  kind: 'impro_vote',
   count: 1,
   payload: { url: '/#/case/x' },
   attempts: 1,

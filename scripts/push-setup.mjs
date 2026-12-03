@@ -46,13 +46,13 @@ const ref = new URL(env.VITE_SUPABASE_URL).hostname.split('.')[0];
 const q = (s) => `'${s.replace(/'/g, "''")}'`;
 writeFileSync(
   'supabase/schedule.local.sql',
-  `select public.schedule_notifications(${q(`https://${ref}.supabase.co/functions/v1/dispatch`)}, ${q(env.DISPATCH_SECRET)});\n`,
+  `select public.schedule_jobs(${q(`https://${ref}.supabase.co/functions/v1`)}, ${q(env.DISPATCH_SECRET)});\n`,
 );
 
 console.log(`Fichiers écrits : supabase/.env.functions et supabase/schedule.local.sql (ignorés par git).
 Étapes suivantes (voir README, section Notifications) :
   1. npx supabase login && npx supabase link --project-ref ${ref}
   2. npx supabase secrets set --env-file supabase/.env.functions
-  3. npx supabase functions deploy dispatch --no-verify-jwt
+  3. npx supabase functions deploy dispatch --no-verify-jwt && npx supabase functions deploy purge --no-verify-jwt
   4. Tableau de bord > Database > Extensions : activer pg_cron et pg_net
-  5. Éditeur SQL : appliquer supabase/migrations/0004_notifications.sql puis le contenu de supabase/schedule.local.sql`);
+  5. Éditeur SQL : appliquer les migrations (npm run db:apply) puis le contenu de supabase/schedule.local.sql`);
