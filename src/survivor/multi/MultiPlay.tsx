@@ -19,7 +19,7 @@ import type { ShopItem } from '../game';
 import { inkRulesFor } from '../rules';
 import { UPGRADES, modifiersOf } from '../upgrades';
 import { declareStuck, extendReservation, fetchState, pickConstraint, playEmergency, playJoker, chooseUpgrade, setDemands, submitCase, uploadCaseImage } from './api';
-import { CaseImage, useSignedImages } from './images';
+import { CaseImage, useSignedImages } from '../../impro/images';
 import { MODE_LABELS, RESULT_LABELS, describeGame, formatRemaining, type Level, type MpCase, type MpResult, type MpState } from './types';
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Erreur inconnue.');

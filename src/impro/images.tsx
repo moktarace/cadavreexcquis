@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ToyButton } from '../../ui';
+import { ToyButton } from '../ui';
 import { signedUrls } from './api';
 
 /** Durée de vie des URL signées demandées par `signedUrls` (1 h): on les renouvelle avant l'échéance. */
@@ -120,14 +120,14 @@ export function CaseImage({ path, images, alt, className, onStatus }: { path: st
     setResult({ url: url!, ok: false });
   };
   return (
-    <div className="sv-img">
+    <div className="imp-img">
       {url ? (
         <img key={url} className={className} src={url} alt={alt} onLoad={() => { retried.current = false; setResult({ url, ok: true }); }} onError={onError} />
       ) : (
-        <div className={`${className} sv-thumb--empty`} role="img" aria-label={status === 'error' ? 'Dessin indisponible' : 'Chargement du dessin'} />
+        <div className={`${className} imp-thumb--empty`} role="img" aria-label={status === 'error' ? 'Dessin indisponible' : 'Chargement du dessin'} />
       )}
       {status === 'error' && (
-        <div className="sv-img__retry" role="alert">
+        <div className="imp-img__retry" role="alert">
           <span>Dessin indisponible.</span>
           <ToyButton variant="soft" size="s" icon="rotate" onClick={() => void images.renew(path)}>Réessayer</ToyButton>
         </div>

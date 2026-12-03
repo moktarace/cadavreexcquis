@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { PageFrame } from '../../pages/shared';
 import { PixelIcon, ToyButton, ToyCard } from '../../ui';
 import { constraintById, diceOf } from '../constraints';
-import { CaseImage, IMAGE_HINTS, voteEnabled, useSignedImages, type ImgStatus } from '../multi/images';
+import { CaseImage, IMAGE_HINTS, voteEnabled, useSignedImages, type ImgStatus } from '../../impro/images';
 import { BonusPill } from '../shop/ShopOffer';
 import { abandonArbitration, answerConsent, arbitrateNext, castVote, currentArbitration, finishArbitration, flagArbitration, fetchHub, fetchWallet, submitGameBd } from './api';
 import { BD_STATUS_LABELS, NARRATIVE_LABELS, SOURCE_LABELS, historyLabel, signed, type ArbResult, type Arbitration, type FlagCategory, type Hub, type Vote, type Wallet } from './types';

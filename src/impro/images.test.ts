@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../backend/client', () => ({ supabase: null }));
-vi.mock('../../backend/api', () => ({
+vi.mock('../backend/client', () => ({ supabase: null }));
+vi.mock('../backend/api', () => ({
   ApiError: class ApiError extends Error {},
   ensureSession: async () => ({ userId: 'u', isAnonymous: true, email: null }),
 }));

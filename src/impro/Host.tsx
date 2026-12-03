@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { go } from '../app/router';
-import { PageFrame } from '../pages/shared';
+import { PageFrame } from '../ui/Page';
 import { ToyButton, ToyCard, ToyDialog } from '../ui';
 import { cancelGame, fetchRules, hostStep, hostTimer, updateConfig } from './api';
 import { ConfigForm, defaultLiveConfig, errorText, toPatch, type LiveConfig } from './Home';
@@ -43,7 +43,7 @@ export function HostScreen({ id }: { id: string }) {
   if (!view.is_host) {
     return (
       <PageFrame title="Régie" tone="lavender" backHref="#/lab/cases-impro">
-        <p className="sv-notice sv-notice--error" role="alert">Seul l’animateur peut piloter cette partie. Cette régie doit être ouverte dans le navigateur qui a créé la salle.</p>
+        <p className="imp-notice imp-notice--error" role="alert">Seul l’animateur peut piloter cette partie. Cette régie doit être ouverte dans le navigateur qui a créé la salle.</p>
       </PageFrame>
     );
   }
@@ -81,8 +81,8 @@ export function HostScreen({ id }: { id: string }) {
 
   return (
     <PageFrame title="Régie" subtitle={`${view.theme ?? ''} · ${phaseSummary(view)}`} tone="lavender" backHref="#/lab/cases-impro">
-      {error && <p className="sv-notice" role="status">Connexion instable: {error}</p>}
-      {actionError && <p className="sv-notice sv-notice--error" role="alert">{actionError}</p>}
+      {error && <p className="imp-notice" role="status">Connexion instable: {error}</p>}
+      {actionError && <p className="imp-notice imp-notice--error" role="alert">{actionError}</p>}
 
       <ToyCard tone="yellow" title={STEP_TITLES[view.step]} icon="play" className="imp-host-main">
         {timed && (
@@ -176,7 +176,7 @@ export function HostScreen({ id }: { id: string }) {
 
       {props.length > 0 && !ended && (
         <>
-          <h2 className="sv-lab-title">Propositions de la case {view.position}</h2>
+          <h2 className="imp-title">Propositions de la case {view.position}</h2>
           <div className="imp-grid">{props.map((p) => <ProposalCard key={p.id} p={p} images={images} />)}</div>
         </>
       )}

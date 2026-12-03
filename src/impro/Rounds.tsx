@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ToyButton, ToyDialog } from '../ui';
 import { ProposalCard } from './parts';
-import type { SignedImages } from '../survivor/multi/images';
+import type { SignedImages } from './images';
 import type { ImproProposal, ImproView } from './types';
 
 /** Les tours déjà tranchés: la case retenue en tête, les autres propositions à part (consultables sans encombrer la partie). */
@@ -24,7 +24,7 @@ export function RoundsButton({ view, images }: { view: ImproView; images: Signed
         <div className="imp-rounds">
           {rounds.map((r) => (
             <section key={r.position} aria-label={`Case ${r.position}`}>
-              <h3 className="sv-lab-title">Case {r.position}</h3>
+              <h3 className="imp-title">Case {r.position}</h3>
               {r.winner && <div className="imp-rounds__winner"><ProposalCard p={r.winner} images={images} /></div>}
               {r.others.length > 0 && (
                 <details>

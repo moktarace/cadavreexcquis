@@ -59,7 +59,7 @@ export function ExportPanel({ view }: { view: ImproView }) {
         {scopes.all && <ToyButton variant="soft" icon="download" disabled={!!busy} onClick={() => void run('all')}>{busy === 'all' ? 'Préparation…' : 'Toutes les propositions révélées (ZIP)'}</ToyButton>}
       </div>
       <p className="hint">{RIGHTS_NOTICE}</p>
-      {error && <p className="sv-notice sv-notice--error" role="alert">{error}</p>}
+      {error && <p className="imp-notice imp-notice--error" role="alert">{error}</p>}
     </ToyCard>
   );
 }

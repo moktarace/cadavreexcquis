@@ -3,8 +3,8 @@ import { go } from '../app/router';
 import { previewPng } from '../editor/export';
 import { EditorSession } from '../editor/session';
 import { EditorWorkspace } from '../editor/ui/EditorWorkspace';
-import { PageFrame } from '../pages/shared';
-import { voteEnabled, IMAGE_HINTS, type ImgStatus, type SignedImages } from '../survivor/multi/images';
+import { PageFrame } from '../ui/Page';
+import { voteEnabled, IMAGE_HINTS, type ImgStatus, type SignedImages } from './images';
 import { ToyButton, ToyCard, ToyDialog } from '../ui';
 import { cancelGame, castVote, leaveGame, startGame, submitProposal, uploadProposal } from './api';
 import { ExportPanel } from './ExportPanel';
@@ -56,7 +56,7 @@ export function PlayerScreen({ id }: { id: string }) {
       tone="lavender"
       right={<ToyButton variant="soft" size="s" iconOnly icon="home" aria-label="Mes parties" onClick={home} />}
     >
-      {error && <p className="sv-notice" role="status">Connexion instable: {error} Ce que tu vois peut avoir quelques secondes de retard.</p>}
+      {error && <p className="imp-notice" role="status">Connexion instable: {error} Ce que tu vois peut avoir quelques secondes de retard.</p>}
       <Header {...ctx} />
       <Step {...ctx} onResume={() => setDeclined(null)} />
     </PageFrame>
@@ -136,7 +136,7 @@ function Lobby({ view, offset, apply }: Ctx) {
           : <ToyButton variant="ghost" size="s" disabled={busy} onClick={() => void run(() => leaveGame(view.id), home)}>Quitter</ToyButton>}
       </div>
       {isAsync && view.is_host && !enough && <p className="hint">Il faut au moins {view.min_players} dessinateurs pour lancer la partie.</p>}
-      {error && <p className="sv-notice sv-notice--error" role="alert">{error}</p>}
+      {error && <p className="imp-notice imp-notice--error" role="alert">{error}</p>}
     </ToyCard>
   );
 }
@@ -176,7 +176,7 @@ function DrawWait({ view, images, onResume }: Ctx & { onResume: () => void }) {
         <RoundsButton view={view} images={images} />
         {view.my_action !== 'watch' && view.is_player && <ToyButton variant="ghost" size="s" onClick={() => setLeaving(true)}>Quitter la partie</ToyButton>}
       </div>
-      {error && <p className="sv-notice sv-notice--error" role="alert">{error}</p>}
+      {error && <p className="imp-notice imp-notice--error" role="alert">{error}</p>}
       <ToyDialog open={leaving} title="Quitter la partie ?" tone="error" onClose={() => setLeaving(false)} actions={<><ToyButton variant="ghost" onClick={() => setLeaving(false)}>Rester</ToyButton><ToyButton variant="danger" onClick={() => void leave()}>Quitter</ToyButton></>}>
         <p className="plain-text">Les autres continueront sans toi. {view.mode === 'async' ? 'Tu ne pourras pas revenir dans cette partie.' : 'Tu pourras la rejoindre à nouveau avec le lien tant qu’il reste de la place.'}</p>
       </ToyDialog>
@@ -188,7 +188,7 @@ function Reveal({ view, images }: Ctx) {
   const props = view.proposals.filter((p) => p.position === view.position);
   return (
     <>
-      <p className="sv-lead">Découvre les propositions. {view.host} ouvrira bientôt les votes.</p>
+      <p className="imp-lead">Découvre les propositions. {view.host} ouvrira bientôt les votes.</p>
       <div className="imp-grid">{props.map((p) => <ProposalCard key={p.id} p={p} images={images} />)}</div>
       <Strip cases={view.cases} total={view.total_cases} next={view.position} images={images} />
     </>
@@ -218,7 +218,7 @@ function Vote({ view, images, apply }: Ctx) {
   const broken = props.some((p) => !p.mine && status[p.image_path] === 'error');
   return (
     <>
-      <p className="sv-lead">{voted ? 'Vote enregistré ✓ En attente du résultat.' : canVote ? 'Touche la proposition que tu préfères, puis confirme. Tu ne peux pas voter pour ton propre dessin.' : 'Les votes sont ouverts.'}</p>
+      <p className="imp-lead">{voted ? 'Vote enregistré ✓ En attente du résultat.' : canVote ? 'Touche la proposition que tu préfères, puis confirme. Tu ne peux pas voter pour ton propre dessin.' : 'Les votes sont ouverts.'}</p>
       <div className="imp-grid">
         {props.map((p) => (
           <ProposalCard
@@ -232,7 +232,7 @@ function Vote({ view, images, apply }: Ctx) {
           />
         ))}
       </div>
-      {broken && <p className="sv-notice" role="status">{IMAGE_HINTS.error}</p>}
+      {broken && <p className="imp-notice" role="status">{IMAGE_HINTS.error}</p>}
       {canVote && (
         <div className="row-buttons">
           <ToyButton variant="primary" size="l" icon="check" disabled={!sel || busy} onClick={() => void send()}>
@@ -240,7 +240,7 @@ function Vote({ view, images, apply }: Ctx) {
           </ToyButton>
         </div>
       )}
-      {error && <p className="sv-notice sv-notice--error" role="alert">{error}</p>}
+      {error && <p className="imp-notice imp-notice--error" role="alert">{error}</p>}
       <Strip cases={view.cases} total={view.total_cases} next={view.position} images={images} />
     </>
   );
@@ -250,7 +250,7 @@ function Suspense({ view, images }: Ctx) {
   const props = view.proposals.filter((p) => p.position === view.position);
   return (
     <>
-      <p className="sv-lead">Le vote est clos. {view.host} va dévoiler la case survivante…</p>
+      <p className="imp-lead">Le vote est clos. {view.host} va dévoiler la case survivante…</p>
       <div className="imp-grid imp-grid--dim">{props.map((p) => <ProposalCard key={p.id} p={p} images={images} />)}</div>
     </>
   );
@@ -267,7 +267,7 @@ function Result({ view, images }: Ctx) {
           <p className="plain-text">Dessinée par <strong>{winner.author}</strong> · {winner.votes} voix.</p>
         </ToyCard>
       )}
-      <h2 className="sv-lab-title">Les autres propositions</h2>
+      <h2 className="imp-title">Les autres propositions</h2>
       <div className="imp-grid">{props.filter((p) => !p.selected).map((p) => <ProposalCard key={p.id} p={p} images={images} />)}</div>
       <Strip cases={view.cases} total={view.total_cases} next={view.position < view.total_cases ? view.position + 1 : null} images={images} />
     </>
@@ -348,13 +348,13 @@ function DrawView({ view, offset, images, late, onSent, onLeave }: Ctx & { late:
           <Timer view={view} offset={offset} />
           <ToyButton variant="soft" size="s" icon="eye" onClick={() => setPeek(true)}>La BD jusqu’ici</ToyButton>
           {late && (
-            <p className="sv-notice sv-notice--error" role="alert">
+            <p className="imp-notice imp-notice--error" role="alert">
               Le temps est écoulé: ton dessin n’a pas pu être envoyé.{' '}
               <ToyButton variant="soft" size="s" onClick={onLeave}>Voir la suite</ToyButton>
             </p>
           )}
           {view.mode === 'async' && !notice && !late && <p className="imp-brief__case">Ton dessin n’est enregistré qu’une fois envoyé: reste sur cette page jusqu’à l’envoi.</p>}
-          {notice && <p className="sv-notice" role="status">{notice}</p>}
+          {notice && <p className="imp-notice" role="status">{notice}</p>}
         </div>
       }
     >

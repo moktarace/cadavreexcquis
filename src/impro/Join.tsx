@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { go } from '../app/router';
-import { PageFrame } from '../pages/shared';
+import { PageFrame } from '../ui/Page';
 import { ToyButton, ToyCard } from '../ui';
 import { joinGame, peekInvite } from './api';
 import { NicknameCard, errorText } from './Home';
@@ -41,9 +41,9 @@ export function JoinScreen({ token }: { token: string }) {
           <ToyButton variant="primary" size="l" icon="play" disabled={busy || (!peek.joinable && !peek.mine)} onClick={() => void join()}>{peek.mine ? 'Retourner dans la partie' : busy ? 'Connexion…' : 'Rejoindre la partie'}</ToyButton>
         </div>
       )}
-      {peek && !peek.joinable && !peek.mine && <p className="sv-notice" role="status">Cette partie ne peut plus accueillir de joueurs (complète ou déjà terminée).</p>}
+      {peek && !peek.joinable && !peek.mine && <p className="imp-notice" role="status">Cette partie ne peut plus accueillir de joueurs (complète ou déjà terminée).</p>}
       {!peek && !error && <p className="hint" role="status">Lecture de l’invitation…</p>}
-      {error && <p className="sv-notice sv-notice--error" role="alert">{error}</p>}
+      {error && <p className="imp-notice imp-notice--error" role="alert">{error}</p>}
     </PageFrame>
   );
 }

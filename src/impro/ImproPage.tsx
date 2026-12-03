@@ -1,5 +1,4 @@
 import { useEffect } from 'react';
-import '../survivor/survivor.css';
 import './impro.css';
 import type { ImproScreen } from '../app/router';
 import { DisplayScreen } from './Display';

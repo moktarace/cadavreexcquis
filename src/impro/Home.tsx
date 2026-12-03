@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ensureSession, getNickname, setNickname } from '../backend/api';
 import { go, hrefOf } from '../app/router';
-import { PageFrame } from '../pages/shared';
+import { PageFrame } from '../ui/Page';
 import { ToyButton, ToyCard, ToyToggle } from '../ui';
 import { createGame, fetchRules, matchmake, myGames } from './api';
 import { ACTION_TEXTS, BUCKET_TITLES, clock, deletionNotice, groupGames, listSecondsLeft, phaseSummary, type GameBucket } from './steps';
@@ -110,7 +110,7 @@ export function NicknameCard() {
         <input type="text" maxLength={24} aria-label="Pseudonyme" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void save()} />
         <ToyButton variant="primary" size="s" icon="check" disabled={!name.trim() || name.trim() === saved} onClick={() => void save()}>{name.trim() === saved ? 'Enregistré' : 'Enregistrer'}</ToyButton>
       </div>
-      {error && <p className="sv-notice sv-notice--error" role="alert">{error}</p>}
+      {error && <p className="imp-notice imp-notice--error" role="alert">{error}</p>}
     </ToyCard>
   );
 }
@@ -275,7 +275,7 @@ export function HomeScreen() {
         <p className="hint">Tu peux aussi simplement ouvrir le lien reçu ou scanner le QR code de la salle.</p>
       </ToyCard>
       {games && games.length > 0 && <GameList games={games} />}
-      {error && <p className="sv-notice sv-notice--error" role="alert">{error}</p>}
+      {error && <p className="imp-notice imp-notice--error" role="alert">{error}</p>}
     </PageFrame>
   );
 }

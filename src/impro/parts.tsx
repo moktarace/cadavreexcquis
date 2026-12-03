@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { ToyButton } from '../ui';
-import { CaseImage, useSignedImages, type ImgStatus, type SignedImages } from '../survivor/multi/images';
+import { CaseImage, useSignedImages, type ImgStatus, type SignedImages } from './images';
 import { signedUrls } from './api';
 import { qrMatrix } from './qr';
 import { clock, secondsLeft } from './steps';
@@ -33,7 +33,7 @@ export function Strip({ cases, total, next, images, className = '', cols, fit }:
     <ol className={`imp-strip ${className}`} style={fit ? { gridTemplateColumns: `repeat(${fit.cols}, calc(var(--u) * ${fit.cw.toFixed(2)}))`, justifyContent: 'center' } : { ['--cols' as string]: cols ?? Math.min(total, 4) }} aria-label="La BD jusqu’ici">
       {slots.map((c, i) => (
         <li key={i} className={`imp-strip__slot ${c ? 'is-filled' : ''} ${next === i + 1 ? 'is-next' : ''}`}>
-          {c ? <CaseImage path={c.image_path} images={images} alt={`Case ${i + 1}, par ${c.author}`} className="sv-thumb" /> : <span className="imp-strip__empty" aria-hidden="true">{i + 1}</span>}
+          {c ? <CaseImage path={c.image_path} images={images} alt={`Case ${i + 1}, par ${c.author}`} className="imp-thumb" /> : <span className="imp-strip__empty" aria-hidden="true">{i + 1}</span>}
           <span className="imp-strip__no">{i + 1}</span>
         </li>
       ))}
@@ -54,7 +54,7 @@ export function ProposalCard({ p, images, state = {}, onPick, interactive = fals
   const body = (
     <>
       <span className="imp-card__letter" aria-hidden="true">{label}</span>
-      <CaseImage path={p.image_path} images={images} alt={`Proposition ${label}`} className="sv-thumb" onStatus={onStatus} />
+      <CaseImage path={p.image_path} images={images} alt={`Proposition ${label}`} className="imp-thumb" onStatus={onStatus} />
       <span className="imp-card__cap">
         {p.author && <strong>{p.author}</strong>}
         {p.votes !== null && <span>{p.votes} voix</span>}
