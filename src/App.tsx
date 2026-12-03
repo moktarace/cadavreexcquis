@@ -1,129 +1,80 @@
-import { Suspense, lazy } from 'react';
-import { GameProvider } from './app/game';
+import { Suspense, lazy, useEffect } from 'react';
 import { hrefOf, useRoute, type Route } from './app/router';
 import { useOnline } from './app/hooks';
-import { RepliesProvider, useReplies } from './app/replies';
-import { RewardsProvider, useRewards } from './app/rewards';
-import { EditorScreen } from './editor/ui/EditorScreen';
-import { CasePage, StoryPage, TreePage } from './pages/Browse';
-import { BrowsePage } from './pages/Continue';
-import { PlayPage } from './pages/Play';
-import { PublishedPage } from './pages/Published';
-import { ReplyPage } from './pages/Reply';
-import { FinishedPage } from './pages/Rewards';
-import { HomePage } from './pages/Home';
-import { ReadPage } from './pages/Read';
-import { ArchivesPage, MinePage, WeekPage } from './pages/Library';
+import { ensureSession } from './backend/api';
+import { GamesProvider, useGames } from './impro/useGames';
 import { AdminPage } from './pages/Admin';
+import { OldLinkPage } from './pages/OldLink';
 import { SettingsPage } from './pages/Settings';
 import { Dock, type DockItem } from './ui';
+import { GamesScreen } from './impro/Games';
+import { PlayScreen } from './impro/Play';
+import { syncSubscription } from './push/client';
 
-// Chargé à part: le laboratoire n'alourdit pas le jeu et n'a aucun lien dans la navigation.
-const SurvivorPage = lazy(() => import('./survivor/SurvivorPage'));
-const ImproPage = lazy(() => import('./impro/ImproPage'));
+// Les écrans d'une partie (éditeur, régie, écran de diffusion) sont chargés à part: l'accueil reste léger.
+const GameRoutes = lazy(() => import('./impro/GameRoutes'));
 
-interface NavEntry {
-  id: string;
-  label: string;
-  icon: DockItem['icon'];
-  route: Route;
-  active: Route['name'][];
+type GameRoute = Extract<Route, { name: 'join' | 'game' | 'host' | 'display' }>;
+const isGameRoute = (r: Route): r is GameRoute => r.name === 'join' || r.name === 'game' || r.name === 'host' || r.name === 'display';
+
+/** Trois entrées: Jouer (au centre, l'action principale), Mes parties, Réglages. */
+function Navigation({ route }: { route: Route }) {
+  const { hasTodo } = useGames();
+  const items: DockItem[] = [
+    { id: 'games', label: 'Mes parties', icon: 'archive', href: hrefOf({ name: 'games' }), active: route.name === 'games', badge: hasTodo },
+    { id: 'settings', label: 'Réglages', icon: 'gear', href: hrefOf({ name: 'settings' }), active: route.name === 'settings' || route.name === 'admin' },
+  ];
+  const play: DockItem = { id: 'play', label: 'Jouer', icon: 'pencil', href: hrefOf({ name: 'home' }), active: route.name === 'home' || route.name === 'old' };
+  return <Dock items={items} center={play} />;
 }
-
-/** Trois entrées: Jouer (au centre, l'action principale), Lire, Mes dessins. */
-const PLAY: NavEntry = { id: 'play', label: 'Jouer', icon: 'pencil', route: { name: 'play', startId: null }, active: ['play', 'browse'] };
-const SIDES: NavEntry[] = [
-  { id: 'read', label: 'Lire', icon: 'book', route: { name: 'read' }, active: ['read', 'archives', 'week', 'case', 'story', 'tree'] },
-  { id: 'mine', label: 'Mes dessins', icon: 'star', route: { name: 'mine' }, active: ['mine', 'reply', 'finished'] },
-];
-const toItem = (n: NavEntry, current: Route['name'], badge = false): DockItem => ({ id: n.id, label: n.label, icon: n.icon, href: hrefOf(n.route), active: n.active.includes(current), badge });
 
 function Page({ route }: { route: Route }) {
   switch (route.name) {
     case 'home':
-      return <HomePage />;
-    case 'play':
-      return <PlayPage key={route.startId ?? 'any'} startId={route.startId} />;
-    case 'browse':
-      return <BrowsePage />;
-    case 'read':
-      return <ReadPage />;
-    case 'published':
-      return <PublishedPage id={route.id} />;
-    case 'case':
-      return <CasePage id={route.id} />;
-    case 'reply':
-      return <ReplyPage id={route.id} />;
-    case 'finished':
-      return <FinishedPage id={route.id} />;
-    case 'story':
-      return <StoryPage id={route.id} />;
-    case 'tree':
-      return <TreePage id={route.id} />;
-    case 'mine':
-      return <MinePage />;
-    case 'archives':
-      return <ArchivesPage />;
-    case 'week':
-      return <WeekPage id={route.id} />;
+      return <PlayScreen />;
+    case 'games':
+      return <GamesScreen />;
     case 'settings':
       return <SettingsPage />;
     case 'admin':
       return <AdminPage />;
-    case 'draw':
-    case 'survivor':
-    case 'impro':
+    case 'old':
+      return <OldLinkPage kind={route.kind} />;
+    default:
       return null;
   }
 }
 
-function Screens() {
-  const route = useRoute();
+function Screens({ route }: { route: Route }) {
   const online = useOnline();
-  const { hasUnread } = useReplies();
-  const rewards = useRewards();
-
-  return route.name === 'draw' ? (
-    <EditorScreen key={route.parentId ?? 'root'} parentId={route.parentId} />
-  ) : (
-    <div className="app-shell">
-      {!online && (
-        <p className="offline-banner" role="status">
-          Hors connexion : tu peux dessiner, mais pas publier ni continuer une case.
-        </p>
-      )}
-      <main>
-        <Page route={route} />
-      </main>
-      <Dock items={SIDES.map((n) => toItem(n, route.name, n.id === 'mine' && (hasUnread || rewards.hasNews)))} center={toItem(PLAY, route.name)} />
-    </div>
+  return (
+    <GamesProvider>
+      <div className="app-shell">
+        {!online && <p className="offline-banner" role="status">Hors connexion : tu ne pourras ni envoyer un dessin ni voter tant que le réseau n’est pas revenu.</p>}
+        <main>
+          <Page route={route} />
+        </main>
+        <Navigation route={route} />
+      </div>
+    </GamesProvider>
   );
 }
 
 export function App() {
   const route = useRoute();
-  // Survivor vit hors des fournisseurs du jeu classique: ils ouvrent un compte anonyme au chargement, et le Solo n'en veut pas.
-  if (route.name === 'survivor') {
+  // Garde l'abonnement aux notifications aligné quand le navigateur l'a renouvelé.
+  useEffect(() => {
+    ensureSession().then((me) => syncSubscription(me.userId), () => undefined);
+  }, []);
+  useEffect(() => {
+    document.title = 'Cases Impro';
+  }, [route.name]);
+  if (isGameRoute(route)) {
     return (
       <Suspense fallback={null}>
-        <SurvivorPage invite={route.invite ?? null} />
+        <GameRoutes route={route} />
       </Suspense>
     );
   }
-  if (route.name === 'impro') {
-    return (
-      <Suspense fallback={null}>
-        <ImproPage screen={route.screen} arg={route.arg ?? null} />
-      </Suspense>
-    );
-  }
-  return (
-    <GameProvider>
-      <RepliesProvider>
-        <RewardsProvider>
-          <Screens />
-        </RewardsProvider>
-      </RepliesProvider>
-    </GameProvider>
-  );
+  return <Screens route={route} />;
 }

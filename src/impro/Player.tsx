@@ -8,7 +8,7 @@ import { voteEnabled, IMAGE_HINTS, type ImgStatus, type SignedImages } from './i
 import { ToyButton, ToyCard, ToyDialog } from '../ui';
 import { cancelGame, castVote, leaveGame, startGame, submitProposal, uploadProposal } from './api';
 import { ExportPanel } from './ExportPanel';
-import { errorText } from './Home';
+import { errorText } from './forms';
 import { PlayerChips, ProposalCard, Strip, Timer, basePath, CopyButton, useImproImages } from './parts';
 import { ACTION_TEXTS, STEP_TITLES, improLink, phaseSummary } from './steps';
 import type { ImproView } from './types';
@@ -16,7 +16,7 @@ import { RoundsButton } from './Rounds';
 import { useImproGame } from './useGame';
 
 const nonWhite = (pixels: Uint8Array) => pixels.reduce((n, v) => n + (v ? 1 : 0), 0);
-const home = () => go({ name: 'impro', screen: 'home' });
+const home = () => go({ name: 'games' });
 
 interface Ctx {
   view: ImproView;
@@ -38,7 +38,7 @@ export function PlayerScreen({ id }: { id: string }) {
 
   if (!view) {
     return (
-      <PageFrame title="Cases Impro" subtitle="Connexion à la partie…" tone="lavender" backHref="#/lab/cases-impro">
+      <PageFrame title="Cases Impro" subtitle="Connexion à la partie…" tone="lavender" backHref="#/games">
         <p className="hint" role="status">{error ?? 'Chargement…'}</p>
         {error && <ToyButton variant="soft" icon="rotate" onClick={() => void refresh()}>Réessayer</ToyButton>}
       </PageFrame>

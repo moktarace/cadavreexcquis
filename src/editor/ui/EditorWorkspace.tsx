@@ -7,7 +7,7 @@ import { MimoConsole, MimoHint } from './MimoConsole';
 import { SettingsPanel } from './Panels';
 import { Stage, type StageHandle } from './Stage';
 import { TextConsole } from './TextConsole';
-import { ColorRow, OptionsRow, SecondaryTools, StampSize, ToolRow } from './Toolbars';
+import { ColorRow, OptionsRow, SecondaryTools, ToolRow } from './Toolbars';
 
 const PREFS_KEY = 'cl.editorPrefs.v1';
 const MIMO_HINT_KEY = 'cl.mimoHint.v1';
@@ -117,7 +117,6 @@ export function EditorWorkspace({ session, leading, trailing, brief, children }:
   const placeMimo = () => {
     if (!session.placeMimo()) return;
     setMimoHint(false);
-    if (session.ink) setPlacedNote('Mimo placé ✓');
     setPopped(true);
     window.setTimeout(() => setPopped(false), 320);
   };
@@ -213,8 +212,7 @@ export function EditorWorkspace({ session, leading, trailing, brief, children }:
       <div className={`ed-stage ${popped ? 'is-popped' : ''}`} onPointerDownCapture={() => moreOpen && closesDrawerOnDraw(session.tool) && setMoreOpen(false)}>
         <Stage session={session} version={version} handleRef={stage} onTextTap={() => textInput.current?.focus({ preventScroll: true })} />
         {session.floating && (
-          <div className="ed-floating" role="group" aria-label={session.floating.stamp ? 'Tampon en cours de placement' : 'Sélection en cours de déplacement'}>
-            {session.floating.stamp && <StampSize session={session} />}
+          <div className="ed-floating" role="group" aria-label="Sélection en cours de déplacement">
             <ToyButton variant="success" size="s" icon="check" onClick={() => session.commitFloating()}>OK</ToyButton>
             <ToyButton variant="soft" size="s" icon="close" onClick={() => session.cancelFloating()}>Annuler</ToyButton>
           </div>
@@ -240,7 +238,7 @@ export function EditorWorkspace({ session, leading, trailing, brief, children }:
             {moreOpen && (
               <div className="ed-more" id="ed-more">
                 <SecondaryTools session={session} onDecor={addDecor} />
-                <OptionsRow session={session} onStampPicked={() => setMoreOpen(false)} />
+                <OptionsRow session={session} />
                 <SettingsPanel session={session} />
               </div>
             )}

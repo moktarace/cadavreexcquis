@@ -1,32 +1,21 @@
 import { useEffect, useState } from 'react';
 import {
-  BANK_PAGE, adminThemeAdd, adminThemeBank, adminThemeImport, adminThemeRemove, adminThemeSchedule, adminThemeTexts,
-  adminThemeUpdate, explain, type BankTheme, type ThemeImportReport, type ThemeStatus,
+  BANK_PAGE, adminThemeAdd, adminThemeBank, adminThemeImport, adminThemeRemove, adminThemeTexts,
+  adminThemeUpdate, explain, type BankTheme, type ThemeImportReport,
 } from '../backend/api';
 import { SOURCE_LABELS, THEME_MAX, analyzeImport, checkThemeText, parseImport, type ImportRow } from '../domain/themeBank';
 import { ToyButton, ToyCard } from '../ui';
-import { Async, useAsync } from './shared';
+import { Async, useAsync } from '../ui/Page';
 
-const day = (ms: number) => new Date(ms).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 const sourceLabel = (s: string) => SOURCE_LABELS[s as keyof typeof SOURCE_LABELS] ?? s;
 
-type View = 'bank' | 'next' | 'import';
+type View = 'bank' | 'import';
 const VIEWS: { id: View; label: string }[] = [
   { id: 'bank', label: 'Tous les thèmes' },
-  { id: 'next', label: 'Prochains cartons' },
   { id: 'import', label: 'Importer une liste' },
 ];
 
-const STATUS_FILTERS: { id: ThemeStatus | 'all'; label: string }[] = [
-  { id: 'all', label: 'Tous' },
-  { id: 'unused', label: 'Jamais sortis' },
-  { id: 'scheduled', label: 'Programmés' },
-  { id: 'used', label: 'Déjà utilisés' },
-];
-
-const STATUS_TEXT: Record<ThemeStatus, string> = { used: 'Utilisé', scheduled: 'Programmé', unused: 'Libre' };
-
-/** Banque de thèmes du match: consulter, ajouter, corriger, retirer, importer et voir les prochains tirages. */
+/** Banque de thèmes: consulter, ajouter, corriger, retirer, importer. Un thème est tiré au hasard à la création d'une partie. */
 export function AdminThemes() {
   const [view, setView] = useState<View>('bank');
   return (
@@ -37,14 +26,12 @@ export function AdminThemes() {
         ))}
       </div>
       {view === 'bank' && <BankView />}
-      {view === 'next' && <NextView />}
       {view === 'import' && <ImportView />}
     </>
   );
 }
 
 function BankView() {
-  const [status, setStatus] = useState<ThemeStatus | 'all'>('all');
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [offset, setOffset] = useState(0);
@@ -53,9 +40,9 @@ function BankView() {
   const [adding, setAdding] = useState({ text: '', note: '' });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const list = useAsync(() => adminThemeBank(status === 'all' ? null : status, query, offset), [status, query, offset]);
+  const list = useAsync(() => adminThemeBank(query, offset), [query, offset]);
 
-  useEffect(() => setOffset(0), [status, query]);
+  useEffect(() => setOffset(0), [query]);
 
   const run = async (fn: () => Promise<void>, done: string) => {
     setBusy(true);
@@ -88,7 +75,7 @@ function BankView() {
             void run(async () => {
               await adminThemeAdd(addChecked.text, adding.note);
               setAdding({ text: '', note: '' });
-            }, 'Thème ajouté. Il entre dans le tirage dès les prochaines semaines non encore tirées.');
+            }, 'Thème ajouté. Il peut être tiré pour les prochaines parties.');
           }}
         >
           <label className="toy-field">
@@ -108,12 +95,6 @@ function BankView() {
 
       <form className="admin-filters" onSubmit={(e) => { e.preventDefault(); setQuery(search); }}>
         <label className="toy-field">
-          <span>Afficher</span>
-          <select className="toy-input" value={status} onChange={(e) => setStatus(e.target.value as ThemeStatus | 'all')}>
-            {STATUS_FILTERS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
-          </select>
-        </label>
-        <label className="toy-field">
           <span>Rechercher</span>
           <input className="toy-input" value={search} onChange={(e) => setSearch(e.target.value)} />
         </label>
@@ -130,7 +111,6 @@ function BankView() {
             {items.length === 0 && <ToyCard tone="lavender"><p className="plain-text">Aucun thème ne correspond.</p></ToyCard>}
             <ul className="admin-list">
               {items.map((t) => {
-                const locked = t.uses > 0;
                 return (
                   <li key={t.id} className="admin-row admin-row--compact">
                     <div className="admin-row__body">
@@ -158,27 +138,20 @@ function BankView() {
                         <>
                           <p><strong>{t.text}</strong></p>
                           <p>
-                            <span className={`admin-status admin-status--${t.status === 'used' ? 'hidden' : 'ok'}`}>{STATUS_TEXT[t.status]}</span>
                             <span className="admin-status">{sourceLabel(t.source)}</span>
-                            {!t.inBank && <span className="admin-status admin-status--alert">Hors banque</span>}
                           </p>
-                          <p className="hint">
-                            {t.uses > 0 && <>Sorti {t.uses} fois (dernier : {t.lastUsedMs ? day(t.lastUsedMs) : '—'}). </>}
-                            {t.nextAtMs !== null && <>Prévu le {day(t.nextAtMs)}. </>}
-                            {t.note && <>Note : {t.note}</>}
-                          </p>
-                          {t.inBank && (
+                          {t.note && <p className="hint">Note : {t.note}</p>}
+                          {(
                             <div className="row-buttons">
-                              <ToyButton variant="soft" size="s" disabled={busy || locked} onClick={() => startEdit(t)}>Modifier</ToyButton>
+                              <ToyButton variant="soft" size="s" disabled={busy} onClick={() => startEdit(t)}>Modifier</ToyButton>
                               <ToyButton
                                 variant="ghost"
                                 size="s"
-                                disabled={busy || locked}
+                                disabled={busy}
                                 onClick={() => {
                                   if (window.confirm(`Retirer « ${t.text} » de la banque ?`)) void run(() => adminThemeRemove(t.id), 'Thème retiré.');
                                 }}
                               >Retirer</ToyButton>
-                              {locked && <span className="hint">Déjà utilisé : verrouillé.</span>}
                             </div>
                           )}
                         </>
@@ -199,33 +172,6 @@ function BankView() {
         )}
       </Async>
     </>
-  );
-}
-
-function NextView() {
-  const schedule = useAsync(() => adminThemeSchedule(16), []);
-  return (
-    <Async state={schedule}>
-      {(rows) => (
-        <>
-          <p className="hint">Le carton de la semaine prochaine est déjà sorti du barillet et ne change plus. Les suivants peuvent être retirés au sort si la banque change ; aucun thème ne revient avant que toute la banque soit passée.</p>
-          <ul className="admin-list">
-            {rows.map((r) => (
-              <li key={`${r.isoYear}-${r.isoWeek}`} className="admin-row admin-row--compact">
-                <div className="admin-row__body">
-                  <p><strong>{r.text}</strong></p>
-                  <p className="hint">S{r.isoWeek}/{r.isoYear} · {day(r.startsAtMs)} à minuit</p>
-                  <p>
-                    <span className={`admin-status admin-status--${r.started ? 'ok' : 'hidden'}`}>{r.started ? 'En cours ou passé' : r.frozen ? 'Tiré' : 'Provisoire'}</span>
-                    <span className="admin-status">{sourceLabel(r.source)}</span>
-                  </p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-    </Async>
   );
 }
 

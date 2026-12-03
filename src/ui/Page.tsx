@@ -1,5 +1,4 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { hrefOf } from '../app/router';
 import { explain } from '../backend/api';
 import { ScreenHeader } from './Shell';
 import { ToyButton, ToyCard, ToySpinner } from './Toy';
@@ -61,17 +60,15 @@ interface PageFrameProps {
   subtitle?: string;
   backHref?: string;
   tone?: 'yellow' | 'lavender' | 'pink';
-  /** Remplace le bouton Réglages affiché par défaut sur les écrans de premier niveau. */
   right?: ReactNode;
   children: ReactNode;
 }
 
-/** En-tête de console + contenu; les écrans de premier niveau y reçoivent l'accès aux réglages. */
+/** En-tête de console + contenu. */
 export function PageFrame({ title, subtitle, backHref, tone, right, children }: PageFrameProps) {
-  const gear = right ?? (backHref ? undefined : <ToyButton variant="soft" size="s" iconOnly icon="gear" href={hrefOf({ name: 'settings' })} aria-label="Réglages" />);
   return (
     <>
-      <ScreenHeader title={title} subtitle={subtitle} backHref={backHref} tone={tone} right={gear} />
+      <ScreenHeader title={title} subtitle={subtitle} backHref={backHref} tone={tone} right={right} />
       <div className="screen">{children}</div>
     </>
   );

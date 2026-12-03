@@ -64,12 +64,15 @@ const vote = async (page, last = false) => {
   await page.getByRole('button', { name: /^Voter pour [ABC]$/ }).tap(T);
   if (!last) await seen(page, 'Vote enregistré');
 };
+// Le pseudonyme se règle dans Réglages, puis on revient à l'accueil.
 const nick = async (page, name) => {
+  await page.goto(`${BASE}#/settings`);
   const input = page.getByLabel('Pseudonyme');
   await input.waitFor(T);
   await input.fill(name);
   await tap(page, 'Enregistrer');
-  await page.getByRole('button', { name: 'Enregistré' }).waitFor(T);
+  await seen(page, 'Pseudonyme enregistré');
+  await page.goto(`${BASE}#/`);
 };
 const backdate = async () => {
   await fake.db.query('alter table impro_games disable trigger impro_games_guard');
@@ -84,16 +87,16 @@ const game = async () => (await fake.db.query("select id, status, position, tota
 
 await step('trois joueurs cherchent une partie en même temps: une seule partie, lancée automatiquement, sans salon orphelin', async () => {
   for (const [p, name] of [[u1, 'Lou'], [u2, 'Max'], [u3, 'Zoé']]) {
-    await p.page.goto(`${BASE}#/lab/cases-impro`);
+    await p.page.goto(`${BASE}#/`);
     await nick(p.page, name);
     await p.page.getByLabel('Dessinateurs').selectOption('3');
   }
   const ids = (await fake.db.query("select id from profiles where nickname in ('Lou', 'Max', 'Zoé')")).rows;
   if (ids.length !== 3) throw new Error(`${ids.length} profils`);
-  for (const { id } of ids) await fake.db.query("insert into push_subscriptions(user_id, endpoint, p256dh, auth, social) values ($1, $2, 'k', 'a', true)", [id, `https://push.example/${id}`]);
+  for (const { id } of ids) await fake.db.query("insert into push_subscriptions(user_id, endpoint, p256dh, auth) values ($1, $2, 'k', 'a')", [id, `https://push.example/${id}`]);
   await shot(u1.page, '01-accueil-async');
   await Promise.all([u1, u2, u3].map((p) => tap(p.page, 'Trouver une partie')));
-  for (const p of [u1, u2, u3]) await p.page.waitForURL(/#\/lab\/cases-impro\/game\//, T);
+  for (const p of [u1, u2, u3]) await p.page.waitForURL(/#\/game\//, T);
   // Parties courtes pour le test (2 cases): réglage direct en base, comme dans e2e-impro.
   await fake.db.query('alter table impro_games disable trigger impro_games_guard');
   await fake.db.query("update impro_games set total_cases = 2 where mode = 'async'");
@@ -159,13 +162,14 @@ await step('exports et propositions déjà révélées accessibles en fin de par
 });
 await step('parties simultanées: partie privée en plus, liste classée par ce qu\'il y a à faire', async () => {
   const p = u1.page;
-  await p.goto(`${BASE}#/lab/cases-impro`);
+  await p.goto(`${BASE}#/games`);
   await seen(p, 'Terminées (1)');
+  await p.goto(`${BASE}#/`);
   await tap(p, 'Partie privée entre amis');
   await seen(p, 'Copier le lien d’invitation');
   await seen(p, 'au moins 3 dessinateurs');
   await shot(p, '07-partie-privee');
-  await p.goto(`${BASE}#/lab/cases-impro`);
+  await p.goto(`${BASE}#/games`);
   await seen(p, 'En attente des autres (1)');
   await seen(p, 'Terminées (1)');
   await shot(p, '08-liste-parties');

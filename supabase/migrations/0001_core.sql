@@ -91,6 +91,9 @@ alter table public.rate_limits enable row level security;
 create function public.rate_hit(p_uid uuid, p_key text, p_max int, p_secs int) returns void language plpgsql security definer set search_path = public as $$
 declare v_hits int;
 begin
+  -- Un jeton encore valide dont le compte n'existe plus (base réinitialisée pendant que l'application était ouverte) est
+  -- refusé proprement: le client rouvre alors une session neuve au lieu d'afficher une erreur de clé étrangère.
+  if not exists (select 1 from public.profiles where id = p_uid) then raise exception 'NOT_AUTHENTICATED'; end if;
   insert into public.rate_limits as l (user_id, key, hits) values (p_uid, p_key, 1)
   on conflict (user_id, key) do update
     set hits = case when now() - l.window_start > make_interval(secs => p_secs) then 1 else l.hits + 1 end,

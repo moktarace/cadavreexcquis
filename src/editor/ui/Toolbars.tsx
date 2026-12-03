@@ -1,10 +1,7 @@
-import { useState } from 'react';
-import { useRewards } from '../../app/rewards';
-import { REWARD_CONFIG, STICKERS, unlockCondition, unlockedSet } from '../../domain/stickers';
 import { PALETTE } from '../palette';
 import { ERASER_SIZES, PEN_SIZES, TEXTURES, type Texture } from '../raster';
 import type { EditorSession, Tool } from '../session';
-import { ColorSwatch, PixelIcon, StickerArt, ToyButton, type IconName } from '../../ui';
+import { ColorSwatch, ToyButton, type IconName } from '../../ui';
 
 const TOOLS: { id: Tool; label: string; title: string; icon: IconName }[] = [
   { id: 'pen', label: 'Stylo', title: 'Stylo', icon: 'pencil' },
@@ -14,7 +11,6 @@ const TOOLS: { id: Tool; label: string; title: string; icon: IconName }[] = [
   { id: 'lasso', label: 'Lasso', title: 'Sélection libre', icon: 'lasso' },
   { id: 'move', label: 'Bouger', title: 'Déplacer la sélection ou le dessin', icon: 'move' },
   { id: 'hand', label: 'Main', title: 'Déplacer la vue', icon: 'hand' },
-  { id: 'stamp', label: 'Tampons', title: 'Poser un tampon', icon: 'star' },
 ];
 
 const ESSENTIAL: Tool[] = ['pen', 'eraser'];
@@ -37,7 +33,7 @@ function toolButton(session: EditorSession, t: (typeof TOOLS)[number], className
   );
 }
 
-/** Commandes essentielles (en Survivor, `session.ink` est défini: icônes de personnage et de lettre pour Mimo et Texte): stylo, gomme, et l'accès à la palette d'outils secondaire. */
+/** Commandes essentielles: stylo, gomme, Mimo, texte et l'accès à la palette d'outils secondaire. */
 export function ToolRow({ session, moreOpen, onMore, onMimo, onText }: { session: EditorSession; moreOpen: boolean; onMore: () => void; onMimo?: () => void; onText?: () => void }) {
   const other = TOOLS.find((t) => t.id === session.tool && !ESSENTIAL.includes(t.id));
   return (
@@ -49,17 +45,16 @@ export function ToolRow({ session, moreOpen, onMore, onMimo, onText }: { session
           className="tool-btn tool-btn--more tool-btn--mimo"
           variant="soft"
           size="s"
-          icon={session.ink ? 'mimo' : 'plus'}
-          disabled={!session.canAfford('mimo')}
-          aria-label={session.ink ? 'Ajouter un personnage Mimo' : 'Ajouter un Mimo'}
-          title={session.ink ? 'Ajouter un personnage Mimo' : 'Ajouter un Mimo'}
+          icon="plus"
+          aria-label="Ajouter un Mimo"
+          title="Ajouter un Mimo"
           onClick={onMimo}
         >
           Mimo
         </ToyButton>
       )}
       {onText && (
-        <ToyButton className="tool-btn tool-btn--more tool-btn--mimo" variant="soft" size="s" icon={session.ink ? 'text' : 'plus'} disabled={!session.canAfford('text')} aria-label="Ajouter du texte" title="Ajouter du texte" onClick={onText}>
+        <ToyButton className="tool-btn tool-btn--more tool-btn--mimo" variant="soft" size="s" icon="plus" aria-label="Ajouter du texte" title="Ajouter du texte" onClick={onText}>
           Texte
         </ToyButton>
       )}
@@ -85,7 +80,7 @@ export function SecondaryTools({ session, onDecor }: { session: EditorSession; o
     <div className="ed-secondary" role="toolbar" aria-label="Autres outils">
       {TOOLS.filter((t) => !ESSENTIAL.includes(t.id)).map((t) => toolButton(session, t, 'tool-btn'))}
       {onDecor && (
-        <ToyButton className="tool-btn" variant="soft" size="s" icon="home" disabled={!session.canAfford('decor')} aria-label="Décor : un lieu tiré au hasard" title="Décor : un lieu tiré au hasard" onClick={onDecor}>
+        <ToyButton className="tool-btn" variant="soft" size="s" icon="home" aria-label="Décor : un lieu tiré au hasard" title="Décor : un lieu tiré au hasard" onClick={onDecor}>
           Décor
         </ToyButton>
       )}
@@ -117,45 +112,7 @@ function TexturePicker({ value, onPick }: { value: Texture; onPick: (t: Texture)
   );
 }
 
-/** Tampons de départ et récompenses: les verrouillés disent comment les obtenir et ne se sélectionnent pas. */
-function StampTray({ session, onPicked }: { session: EditorSession; onPicked?: () => void }) {
-  const { progress } = useRewards();
-  const unlocked = unlockedSet(progress.stickers);
-  const [hint, setHint] = useState<string | null>(null);
-  const current = session.floating?.stamp?.id;
-  return (
-    <div className="stamp-tray">
-      <div className="stamp-tray__row" role="group" aria-label="Tampons">
-        {STICKERS.map((def) => {
-          const open = unlocked.has(def.id);
-          return (
-            <button
-              key={def.id}
-              type="button"
-              className={`stamp-btn ${current === def.id ? 'is-selected' : ''} ${open ? '' : 'is-locked'}`}
-              aria-disabled={!open}
-              aria-pressed={current === def.id}
-              aria-label={open ? def.name : `${def.name}, verrouillé : ${unlockCondition(def)}`}
-              title={open ? def.name : unlockCondition(def)}
-              onClick={() => {
-                if (!open) return setHint(`${def.name} : ${unlockCondition(def).toLowerCase()}.`);
-                const placed = session.beginStamp(def.id);
-                setHint(placed ? null : 'Tu as posé tous les tampons de cette case. Annule-en un pour en changer.');
-                if (placed) onPicked?.();
-              }}
-            >
-              <StickerArt def={def} size={3} locked={!open} />
-              {!open && <PixelIcon name="lock" size={14} className="stamp-btn__lock" />}
-            </button>
-          );
-        })}
-      </div>
-      <p className="hint" role="status">{hint ?? `Choisis un tampon : ${session.stampsPlaced} posé${session.stampsPlaced > 1 ? 's' : ''} sur ${session.maxStamps} possibles.`}</p>
-    </div>
-  );
-}
-
-export function OptionsRow({ session, onStampPicked }: { session: EditorSession; onStampPicked?: () => void }) {
+export function OptionsRow({ session }: { session: EditorSession }) {
   const selectionTool = session.tool === 'rect' || session.tool === 'lasso' || session.tool === 'move';
   return (
     <div className="ed-options">
@@ -183,7 +140,6 @@ export function OptionsRow({ session, onStampPicked }: { session: EditorSession;
           <ToyButton variant="soft" size="s" iconOnly icon="rotate" aria-label="Rotation d'un quart de tour" title="Rotation d'un quart de tour" onClick={() => session.rotate()} />
         </>
       )}
-      {session.tool === 'stamp' && <StampTray session={session} onPicked={onStampPicked} />}
       {session.tool === 'hand' && <span className="hint">Fais glisser pour déplacer. Deux doigts : zoom.</span>}
     </div>
   );
@@ -204,18 +160,5 @@ export function ColorRow({ session }: { session: EditorSession }) {
         ))}
       </div>
     </div>
-  );
-}
-
-/** Taille du tampon en cours de placement, par multiples entiers (jamais de flou). */
-export function StampSize({ session }: { session: EditorSession }) {
-  const scales = REWARD_CONFIG.stampScales;
-  const scale = session.floating?.stamp?.scale ?? session.stampScale;
-  const i = scales.indexOf(scale);
-  return (
-    <>
-      <ToyButton variant="soft" size="s" iconOnly icon="minus" aria-label="Tampon plus petit" disabled={i <= 0} onClick={() => session.setStampScale(scales[i - 1])} />
-      <ToyButton variant="soft" size="s" iconOnly icon="plus" aria-label="Tampon plus grand" disabled={i >= scales.length - 1} onClick={() => session.setStampScale(scales[i + 1])} />
-    </>
   );
 }

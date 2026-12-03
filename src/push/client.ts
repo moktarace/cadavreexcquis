@@ -5,16 +5,12 @@ import { pushSupport, urlBase64ToBytes, type PushSupport } from './logic';
 const VAPID_PUBLIC_KEY = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined;
 
 export interface Prefs {
-  /** Rappel hebdomadaire: le nouveau thème. */
-  newTheme: boolean;
-  /** Activité sociale: continuation de mon dessin, nouvelle branche, histoire terminée. */
-  social: boolean;
   /** Heures (0–23, heure de Paris) de la période de silence, ou null. */
   quietStart: number | null;
   quietEnd: number | null;
 }
 
-export const DEFAULT_PREFS: Prefs = { newTheme: true, social: true, quietStart: null, quietEnd: null };
+export const DEFAULT_PREFS: Prefs = { quietStart: null, quietEnd: null };
 
 export interface PushStatus {
   support: PushSupport;
@@ -47,7 +43,7 @@ function db() {
 }
 
 function rowOf(prefs: Prefs) {
-  return { new_theme: prefs.newTheme, social: prefs.social, quiet_start: prefs.quietStart, quiet_end: prefs.quietEnd };
+  return { quiet_start: prefs.quietStart, quiet_end: prefs.quietEnd };
 }
 
 export async function getStatus(userId: string | null): Promise<PushStatus> {
@@ -61,11 +57,11 @@ export async function getStatus(userId: string | null): Promise<PushStatus> {
   if (sub && userId && supabase) {
     const { data } = await supabase
       .from('push_subscriptions')
-      .select('new_theme, social, quiet_start, quiet_end')
+      .select('quiet_start, quiet_end')
       .eq('endpoint', sub.endpoint)
       .eq('user_id', userId)
       .maybeSingle();
-    if (data) prefs = { newTheme: data.new_theme, social: data.social, quietStart: data.quiet_start, quietEnd: data.quiet_end };
+    if (data) prefs = { quietStart: data.quiet_start, quietEnd: data.quiet_end };
   }
   return { support, configured: !!VAPID_PUBLIC_KEY, permission, subscribed: !!sub && prefs !== null, prefs };
 }
@@ -130,7 +126,7 @@ export async function syncSubscription(userId: string): Promise<void> {
   // Abonnement renouvelé: on ne l'enregistre que si l'utilisateur avait déjà un abonnement ici, avec les mêmes préférences
   const { data: previous } = await supabase
     .from('push_subscriptions')
-    .select('new_theme, social, quiet_start, quiet_end')
+    .select('quiet_start, quiet_end')
     .eq('user_id', userId)
     .limit(1)
     .maybeSingle();

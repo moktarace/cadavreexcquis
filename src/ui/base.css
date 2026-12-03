@@ -34,7 +34,6 @@ img { max-width: 100%; height: auto; }
 }
 
 .muted { color: var(--ink-soft); }
-.pixel-label { font-family: var(--font-pixel); font-size: 0.6rem; letter-spacing: 0.06em; text-transform: uppercase; }
 
 @keyframes toy-pop { 0% { transform: scale(0.94); } 55% { transform: scale(1.04); } 100% { transform: scale(1); } }
 @keyframes toy-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }

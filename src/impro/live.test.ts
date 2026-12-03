@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../backend/client', () => ({ supabase: null }));
 
 const { pollDelay } = await import('./useGame');
-const { fmtSeconds, tokenFromInput } = await import('./Home');
+const { fmtSeconds, tokenFromInput } = await import('./forms');
 const { bucketOf, groupGames, listSecondsLeft } = await import('./steps');
 
 describe('rythme de lecture', () => {
@@ -34,8 +34,8 @@ describe('saisie du lien d’invitation', () => {
   const token = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
 
   it('extrait le jeton d’un lien complet, d’un lien relatif ou d’un jeton seul', () => {
-    expect(tokenFromInput(`https://moktarace.github.io/cadavreexcquis/#/lab/cases-impro/join/${token}`)).toBe(token);
-    expect(tokenFromInput(`#/lab/cases-impro/join/${token}  `)).toBe(token);
+    expect(tokenFromInput(`https://moktarace.github.io/cadavreexcquis/#/join/${token}`)).toBe(token);
+    expect(tokenFromInput(`#/join/${token}  `)).toBe(token);
     expect(tokenFromInput(token)).toBe(token);
   });
 

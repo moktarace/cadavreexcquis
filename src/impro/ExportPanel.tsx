@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ToyButton, ToyCard } from '../ui';
 import { signedUrls } from './api';
 import { RIGHTS_NOTICE, archivePlan, creditsText, download, exportScopes, safeName, sheetPng, type ExportScope } from './exports';
-import { errorText } from './Home';
+import { errorText } from './forms';
 import { deletionNotice } from './steps';
 import type { ImproView } from './types';
 import { zipStore } from './zip';

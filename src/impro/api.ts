@@ -1,15 +1,15 @@
-import { ApiError, ensureSession } from '../backend/api';
+import { ApiError, ensureSession, resetSession } from '../backend/api';
 import { supabase } from '../backend/client';
 import { improPath, type ConfigPatch, type CreateInput, type ImproInvite, type ImproResult, type ImproRules, type ImproStep, type ImproSummary, type ImproUnchanged, type ImproView } from './types';
 
 /** Messages des erreurs levées par les RPC `impro_*` (la base ne dit jamais plus que le code). */
 export const MESSAGES: Record<string, string> = {
   NOT_AUTHENTICATED: 'Session expirée. Recharge la page.',
-  GAME_NOT_FOUND: 'Cette partie est introuvable.',
+  GAME_NOT_FOUND: 'Cette partie est introuvable : elle a peut-être été supprimée, ou son lien date d’avant la remise à zéro de Cases Impro.',
   GAME_NOT_OPEN: 'Cette partie n’accepte plus de nouveaux joueurs.',
   GAME_FULL: 'Cette partie est complète.',
   ASYNC_LIMIT: 'Tu as déjà trop de parties en cours (6 au plus): termine ou quitte l’une d’elles.',
-  INVITE_NOT_FOUND: 'Invitation introuvable.',
+  INVITE_NOT_FOUND: 'Invitation introuvable. Si ce lien date d’avant la remise à zéro de Cases Impro, il n’est plus valable : demande un nouveau lien à la personne qui t’a invité.',
   LEFT_GAME: 'Tu as quitté cette partie.',
   HOST_NOT_PLAYING: 'Tu animes cette partie sans y dessiner.',
   HOST_CANNOT_LEAVE: 'Le créateur ne peut qu’annuler la partie.',
@@ -38,10 +38,18 @@ function db() {
   return supabase;
 }
 
-export async function rpc<T>(name: string, args?: Record<string, unknown>): Promise<T> {
+/** Identité refusée par le serveur (jeton expiré, compte supprimé par une réinitialisation de la base). */
+const identityRefused = (error: { message: string; code?: string }) => /NOT_AUTHENTICATED|JWT|PGRST30[0-9]/.test(`${error.message} ${error.code ?? ''}`);
+
+export async function rpc<T>(name: string, args?: Record<string, unknown>, retried = false): Promise<T> {
   await ensureSession();
   const { data, error } = await db().rpc(name, args);
   if (error) {
+    // Une seule reprise: la session est rouverte et revérifiée (nouveau compte anonyme si l'ancien n'existe plus).
+    if (!retried && identityRefused(error)) {
+      resetSession();
+      return rpc<T>(name, args, true);
+    }
     const code = Object.keys(MESSAGES).find((c) => error.message.includes(c));
     const offline = /failed to fetch|networkerror|load failed/i.test(error.message);
     throw new ApiError(code ?? 'SERVER', code ? MESSAGES[code] : offline ? 'Pas de connexion au serveur.' : error.message);

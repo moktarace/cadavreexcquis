@@ -9,7 +9,9 @@ const subOf = (req) => {
   const m = /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? '');
   try { return m ? JSON.parse(Buffer.from(m[1].split('.')[1], 'base64url').toString()).sub ?? null : null; } catch { return null; }
 };
-const SET_RETURNING = new Set(['impro_my_games']);
+// Fonctions qui renvoient plusieurs lignes: `setof jsonb` (une valeur par ligne) ou `table` (objets de colonnes), comme PostgREST.
+const SET_RETURNING = new Set(['impro_my_games', 'admin_theme_bank', 'admin_purge_log']);
+const TABLE_RETURNING = new Set(['admin_theme_bank', 'admin_purge_log']);
 
 export async function startFakeSupabase(port = 54321) {
   const { db } = await boot([]);
@@ -47,24 +49,30 @@ export async function startFakeSupabase(port = 54321) {
         const call = `public.${rpc[1]}(${names.map((n, i) => `${n} => $${i + 1}`).join(', ')})`;
         try {
           const rows = await asUser(uid, SET_RETURNING.has(rpc[1]) ? `select * from ${call}` : `select ${call} as r`, names.map((n) => args[n]));
-          return send(200, SET_RETURNING.has(rpc[1]) ? rows.map((r) => Object.values(r)[0]) : rows[0].r);
+          return send(200, TABLE_RETURNING.has(rpc[1]) ? rows : SET_RETURNING.has(rpc[1]) ? rows.map((r) => Object.values(r)[0]) : rows[0].r);
         } catch (e) {
           return send(400, { code: 'P0001', message: String(e.message), details: null, hint: null });
         }
+      }
+      if (url.pathname === '/auth/v1/user' && req.method === 'GET') {
+        // Comme GoTrue: un jeton valide dont le compte n'existe plus (base réinitialisée) est refusé.
+        const rows = uid ? await serial(async () => (await db.query('select id from auth.users where id = $1', [uid])).rows) : [];
+        if (!rows.length) return send(403, { code: 403, error_code: 'user_not_found', msg: 'User from sub claim in JWT does not exist' });
+        return send(200, { id: uid, aud: 'authenticated', role: 'authenticated', is_anonymous: true, app_metadata: {}, user_metadata: {}, created_at: new Date().toISOString() });
       }
       if (url.pathname === '/rest/v1/profiles') {
         const id = /^eq\.(.+)$/.exec(url.searchParams.get('id') ?? '')?.[1];
         if (!id || id !== uid) return send(403, { message: 'row-level security' });
         if (req.method === 'GET') {
           const rows = await serial(async () => (await db.query('select nickname from profiles where id = $1', [id])).rows);
-          return send(200, rows[0]);
+          return send(200, rows);
         }
         if (req.method === 'PATCH') {
           await serial(() => db.query('update profiles set nickname = $1 where id = $2', [JSON.parse(raw.toString()).nickname, id]));
           return send(204, '', 'text/plain');
         }
       }
-      const up = /^\/storage\/v1\/object\/(impro|survivor)\/(.+)$/.exec(url.pathname);
+      const up = /^\/storage\/v1\/object\/(impro)\/(.+)$/.exec(url.pathname);
       if (up && req.method === 'POST') {
         const [, bucket, path] = up;
         const name = decodeURIComponent(path);
@@ -76,7 +84,7 @@ export async function startFakeSupabase(port = 54321) {
         files.set(`${bucket}/${name}`, raw);
         return send(200, { Key: `${bucket}/${name}`, Id: name });
       }
-      const sign = /^\/storage\/v1\/object\/sign\/(impro|survivor)$/.exec(url.pathname);
+      const sign = /^\/storage\/v1\/object\/sign\/(impro)$/.exec(url.pathname);
       if (sign && req.method === 'POST') {
         const { paths } = JSON.parse(raw.toString());
         const out = [];
@@ -89,7 +97,7 @@ export async function startFakeSupabase(port = 54321) {
         }
         return send(200, out);
       }
-      const get = /^\/storage\/v1\/object\/sign\/(impro|survivor)\/(.+)$/.exec(url.pathname);
+      const get = /^\/storage\/v1\/object\/sign\/(impro)\/(.+)$/.exec(url.pathname);
       if (get && req.method === 'GET') {
         const key = tokens.get(url.searchParams.get('token') ?? '');
         const body = key && key === `${get[1]}/${decodeURIComponent(get[2])}` ? files.get(key) : null;

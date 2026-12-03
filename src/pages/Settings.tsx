@@ -1,14 +1,17 @@
 import { useState } from 'react';
 import { explain, isAdmin, linkEmail } from '../backend/api';
 import { hrefOf } from '../app/router';
-import { useGame } from '../app/game';
 import { useInstall } from '../app/hooks';
+import { useMe } from '../app/useMe';
 import { ToyButton, ToyCard } from '../ui';
+import { PageFrame, useAsync } from '../ui/Page';
 import { NotificationsSection } from './Notifications';
-import { PageFrame, useAsync } from './shared';
+
+declare const __BUILD_COMMIT__: string;
+declare const __BUILD_TIME__: string;
 
 export function SettingsPage() {
-  const g = useGame();
+  const g = useMe();
   const install = useInstall();
   const [name, setName] = useState<string | null>(null);
   const [email, setEmail] = useState('');
@@ -29,16 +32,16 @@ export function SettingsPage() {
   };
 
   return (
-    <PageFrame title="Réglages" backHref={hrefOf({ name: 'home' })} tone="lavender">
+    <PageFrame title="Réglages" subtitle="Cases Impro" tone="lavender">
       <ToyCard title="Compte" icon="gear">
         {g.me ? (
           <>
             <label className="toy-field">
-              <span>Pseudonyme</span>
+              <span>Pseudonyme (vu par les autres joueurs)</span>
               <input className="toy-input" value={name ?? g.nickname} maxLength={24} onChange={(e) => setName(e.target.value)} />
             </label>
             <div className="row-buttons">
-              <ToyButton variant="primary" icon="check" loading={busy} onClick={() => run(() => g.rename(name ?? g.nickname), 'Pseudonyme enregistré.')}>
+              <ToyButton variant="primary" icon="check" loading={busy} disabled={!(name ?? g.nickname).trim()} onClick={() => run(() => g.rename(name ?? g.nickname), 'Pseudonyme enregistré.')}>
                 Enregistrer
               </ToyButton>
             </div>
@@ -65,19 +68,21 @@ export function SettingsPage() {
             {message && <p role="status" className="plain-text"><strong>{message}</strong></p>}
           </>
         ) : (
-          <p className="hint">{g.error ?? 'Non connecté.'}</p>
+          <p className="hint">{g.error ?? 'Connexion…'}</p>
         )}
       </ToyCard>
 
+      <NotificationsSection userId={g.me?.userId ?? null} />
+
       <ToyCard title="Installation" icon="download">
         {install.standalone ? (
-          <p>Cadavre Exquis est installé sur cet appareil.</p>
+          <p>Cases Impro est installé sur cet appareil.</p>
         ) : install.canPrompt ? (
           <div className="row-buttons">
             <ToyButton variant="primary" icon="download" onClick={install.install}>Installer l’application</ToyButton>
           </div>
         ) : install.isIos ? (
-          <p>Sur iPhone et iPad : ouvre Cadavre Exquis dans Safari, touche le bouton Partager, puis « Sur l’écran d’accueil ».</p>
+          <p>Sur iPhone et iPad : ouvre Cases Impro dans Safari, touche le bouton Partager, puis « Sur l’écran d’accueil ».</p>
         ) : (
           <p>
             L’installation automatique n’est pas proposée par ce navigateur. Utilise le menu du navigateur
@@ -86,7 +91,14 @@ export function SettingsPage() {
         )}
       </ToyCard>
 
-      <NotificationsSection />
+      <ToyCard title="Comment jouer" icon="book">
+        <ol className="plain-text">
+          <li>On dessine chacun une proposition pour la case, dans le même thème (320 × 240, 6 couleurs).</li>
+          <li>On vote pour sa préférée : elle devient la case survivante, et la BD continue.</li>
+          <li>Au bout de quelques cases, la BD est terminée : exporte-la avant que les dessins soient supprimés (48 h après la fin).</li>
+        </ol>
+      </ToyCard>
+      <p className="hint">Version {__BUILD_COMMIT__.slice(0, 7)} · {new Date(__BUILD_TIME__).toLocaleDateString('fr-FR')}</p>
     </PageFrame>
   );
 }

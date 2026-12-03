@@ -1,16 +1,13 @@
 import { useEffect, useState } from 'react';
 import { explain } from '../backend/api';
-import { useGame } from '../app/game';
 import { DEFAULT_PREFS, disable, enable, getStatus, savePrefs, type Prefs, type PushStatus } from '../push/client';
 import { PUSH_SUPPORT_MESSAGES } from '../push/logic';
-import { ToyButton, ToyCard, ToySpinner, ToyToggle } from '../ui';
+import { ToyButton, ToyCard, ToySpinner } from '../ui';
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 const hourLabel = (h: number) => `${String(h).padStart(2, '0')} h`;
 
-export function NotificationsSection() {
-  const g = useGame();
-  const userId = g.me?.userId ?? null;
+export function NotificationsSection({ userId }: { userId: string | null }) {
   const [status, setStatus] = useState<PushStatus | null>(null);
   const [draft, setDraft] = useState<Prefs>(DEFAULT_PREFS);
   const [busy, setBusy] = useState(false);
@@ -71,14 +68,9 @@ export function NotificationsSection() {
   return (
     <ToyCard title="Notifications" icon="alert">
       <p className="hint">
-        Désactivées tant que tu ne les actives pas. Chaque événement est regroupé : jamais 40 notifications pour 40 suites.
+        Désactivées tant que tu ne les actives pas. Tu es prévenu quand c’est à toi de dessiner ou de voter, quand une BD est
+        terminée, et la veille de la suppression des dessins. Jamais plus d’un message par événement.
       </p>
-      <ToyToggle checked={prefs.newTheme} disabled={busy} onChange={(v) => change({ newTheme: v })}>
-        Rappel : le nouveau thème du lundi
-      </ToyToggle>
-      <ToyToggle checked={prefs.social} disabled={busy} onChange={(v) => change({ social: v })}>
-        Activité : suite de mon dessin, autre suite, histoire terminée
-      </ToyToggle>
       <div className="row-buttons">
         <label className="toy-field">
           <span>Silence de</span>

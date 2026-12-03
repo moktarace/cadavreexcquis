@@ -59,7 +59,7 @@ for (const n of NAMES) {
   users.push(id);
 }
 const rpc = async (i, fn, args = []) => {
-  await db.query('delete from survivor_rate_limits');
+  await db.query('delete from rate_limits');
   await db.exec(`select set_config('request.jwt.claim.sub', '${users[i]}', false); set role authenticated`);
   try { return (await db.query(`select public.${fn}(${args.map((_, k) => `$${k + 1}`)}) r`, args)).rows[0].r; } finally { await db.exec('reset role'); }
 };
@@ -83,7 +83,7 @@ for (let i = 1; i < 16; i++) await rpc(i, 'impro_join', [created.game.invite_tok
 
 const ctx = await browser.newContext({ viewport: sizes[0][1] });
 const page = await ctx.newPage();
-await page.goto(`${BASE}#/lab/cases-impro/display/${display}`);
+await page.goto(`${BASE}#/display/${display}`);
 await page.getByText('Scanne le code', { exact: false }).first().waitFor(T);
 
 /** Capture l'écran à chaque taille et mesure les débordements du cadre 16:9 (éléments qui dépassent le bas ou les côtés). */

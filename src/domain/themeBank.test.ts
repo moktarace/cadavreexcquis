@@ -7,7 +7,7 @@ import {
 const bank = JSON.parse(readFileSync(new URL('../../supabase/themes.json', import.meta.url), 'utf8')) as {
   themes: { text: string; source: string }[];
 };
-const seed = readFileSync(new URL('../../supabase/migrations/0012_theme_bank_seed.sql', import.meta.url), 'utf8');
+const seed = readFileSync(new URL('../../supabase/seed.sql', import.meta.url), 'utf8');
 
 describe('themeKey', () => {
   // Mêmes exemples que le test SQL de scripts/check-sql.mjs: les deux calculs doivent rester identiques.

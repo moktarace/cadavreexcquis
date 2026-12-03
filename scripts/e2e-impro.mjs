@@ -59,12 +59,15 @@ const sendDrawing = async (page, seed) => {
   await click(page, 'Envoyer', page.getByRole('dialog'));
   await seen(page, 'Dessin envoyé');
 };
-const setNickname = async (page, name) => {
+// Sur l'écran d'invitation, le pseudonyme se règle dans la carte dédiée; sinon dans Réglages.
+const setNickname = async (page, name, inSettings = false) => {
+  if (inSettings) await page.goto(`${BASE}#/settings`);
   const input = page.getByLabel('Pseudonyme');
   await input.waitFor(T);
   await input.fill(name);
   await click(page, 'Enregistrer');
-  await page.getByRole('button', { name: 'Enregistré' }).waitFor(T);
+  if (inSettings) { await seen(page, 'Pseudonyme enregistré'); await page.goto(`${BASE}#/`); }
+  else await page.getByRole('button', { name: 'Enregistré' }).waitFor(T);
 };
 const imgCount = (page) => page.locator('.imp-display img').count();
 
@@ -75,13 +78,13 @@ const tv = await newPage(TV);
 let hostPlay, popup, gameId, invite, displayToken;
 
 await step('animateur: pseudonyme puis création d\'une salle live (2 cases)', async () => {
-  await host.page.goto(`${BASE}#/lab/cases-impro`);
-  await setNickname(host.page, 'Anim');
-  await click(host.page, 'Créer une salle');
+  await host.page.goto(`${BASE}#/`);
+  await setNickname(host.page, 'Anim', true);
+  await click(host.page, 'Ouvrir une salle live');
   await host.page.getByPlaceholder('Laisse vide').fill('Pirates en pyjama');
   await shot(host.page, '01-creation');
   await click(host.page, 'Créer la salle');
-  await host.page.waitForURL(/#\/lab\/cases-impro\/host\//, T);
+  await host.page.waitForURL(/#\/host\//, T);
   await seen(host.page, 'On attend les dessinateurs');
   const [g] = (await fake.db.query('select id, invite_token, display_token from impro_games order by created_at desc limit 1')).rows;
   ({ id: gameId, invite_token: invite, display_token: displayToken } = g);
@@ -97,7 +100,9 @@ await step('régie: parties courtes pour le test (2 cases, réglage direct en ba
 });
 await step('joueurs: pseudonyme puis lien d\'invitation (téléphones indépendants)', async () => {
   for (const [p, name] of [[p1, 'Lou'], [p2, 'Max']]) {
-    await p.page.goto(`${BASE}#/lab/cases-impro/join/${invite}`);
+    // Le premier joueur ouvre un ANCIEN lien (#/lab/cases-impro/...): il doit être redirigé vers l'adresse actuelle.
+    await p.page.goto(p === p1 ? `${BASE}#/lab/cases-impro/join/${invite}` : `${BASE}#/join/${invite}`);
+    if (p === p1) await p.page.waitForURL(/#\/join\//, T);
     await seen(p.page, 'Anim t’invite');
     await setNickname(p.page, name);
     await click(p.page, 'Rejoindre la partie');
@@ -114,7 +119,7 @@ await step('régie: le joueur animateur ouvre son écran de joueur; l\'écran de
   await seen(popup, 'Scanne le code');
 });
 await step('écran de diffusion sur un autre appareil: lobby avec QR code et pseudonymes', async () => {
-  await tv.page.goto(`${BASE}#/lab/cases-impro/display/${displayToken}`);
+  await tv.page.goto(`${BASE}#/display/${displayToken}`);
   await seen(tv.page, 'Scanne le code');
   await seen(tv.page, 'Lou');
   if (!(await tv.page.locator('svg.imp-qr').count())) throw new Error('pas de QR code');
@@ -124,9 +129,9 @@ await step('écran de diffusion sur un autre appareil: lobby avec QR code et pse
   await shot(tv.page, '03-ecran-lobby');
 });
 await step('un joueur n\'a pas accès à la régie', async () => {
-  await p1.page.goto(`${BASE}#/lab/cases-impro/host/${gameId}`);
+  await p1.page.goto(`${BASE}#/host/${gameId}`);
   await seen(p1.page, 'Seul l’animateur');
-  await p1.page.goto(`${BASE}#/lab/cases-impro/game/${gameId}`);
+  await p1.page.goto(`${BASE}#/game/${gameId}`);
   await seen(p1.page, 'dessinateurs');
 });
 await step('lancement par l\'animateur: tous les appareils passent au dessin', async () => {

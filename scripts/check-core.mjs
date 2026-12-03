@@ -70,6 +70,14 @@ await check('limiteur: au-delà du maximum, RATE_LIMITED; la fenêtre se renouve
   await expectErr('permission denied', () => asU('alice', 'select * from rate_limits'));
 });
 
+await check('limiteur: un compte supprimé (jeton encore valide) reçoit NOT_AUTHENTICATED, pas une erreur de clé étrangère', async () => {
+  const [{ id }] = await q('insert into auth.users default values returning id');
+  await q('delete from auth.users where id = $1', [id]);
+  await expectErr('NOT_AUTHENTICATED', () => as(id, "select public.impro_matchmake(4, 4, 24)"));
+  await expectErr('NOT_AUTHENTICATED', () => as(id, "select public.impro_create_game('live', 'invite', null, 4, 4, 120, 60, true, false)"));
+  if ((await asU('alice', 'select count(*)::int n from public.impro_my_games()')).length !== 1) throw new Error('liste de mes parties');
+});
+
 await check('thèmes: banque vide, import sans doublon, tirage dans la banque', async () => {
   if ((await q('select count(*)::int n from themes'))[0].n !== 0) throw new Error('banque non vide');
   const g = (await asU('alice', "select public.impro_create_game('live', 'invite', null, 4, 4, 120, 60, true, false) r"))[0].r;

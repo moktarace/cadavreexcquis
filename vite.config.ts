@@ -6,7 +6,7 @@ import { execSync } from 'node:child_process';
 // Sous-chemin de déploiement (ex. « /mon-depot/ » sur GitHub Pages); « / » par défaut.
 const base = process.env.VITE_BASE ?? '/';
 
-// SHA réellement compilé (GitHub Actions, sinon git local): affiché dans l'aide de Survivor pour vérifier ce qui est déployé.
+// SHA réellement compilé (GitHub Actions, sinon git local): affiché dans Réglages pour vérifier ce qui est déployé.
 function commit(): string {
   if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA;
   try {
@@ -32,9 +32,9 @@ export default defineConfig({
       injectRegister: false,
       manifest: {
         id: base,
-        name: 'Cadavre Exquis',
-        short_name: 'Cadavre Exquis',
-        description: 'Des histoires en quatre cases, dessinées à plusieurs, chacun à son rythme.',
+        name: 'Cases Impro',
+        short_name: 'Cases Impro',
+        description: 'Dessiner. Voter. Recommencer. BD collective à plusieurs, chacun à son rythme ou en direct.',
         lang: 'fr',
         start_url: base,
         scope: base,

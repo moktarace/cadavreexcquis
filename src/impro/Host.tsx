@@ -3,7 +3,7 @@ import { go } from '../app/router';
 import { PageFrame } from '../ui/Page';
 import { ToyButton, ToyCard, ToyDialog } from '../ui';
 import { cancelGame, fetchRules, hostStep, hostTimer, updateConfig } from './api';
-import { ConfigForm, defaultLiveConfig, errorText, toPatch, type LiveConfig } from './Home';
+import { ConfigForm, defaultLiveConfig, errorText, toPatch, type LiveConfig } from './forms';
 import { ExportPanel } from './ExportPanel';
 import { CopyButton, PlayerChips, ProposalCard, QrCode, Strip, Timer, basePath, useImproImages } from './parts';
 import { STEP_TITLES, deletionNotice, hostNext, improLink, phaseSummary } from './steps';
@@ -34,7 +34,7 @@ export function HostScreen({ id }: { id: string }) {
 
   if (!view) {
     return (
-      <PageFrame title="Régie" subtitle="Connexion à la partie…" tone="lavender" backHref="#/lab/cases-impro">
+      <PageFrame title="Régie" subtitle="Connexion à la partie…" tone="lavender" backHref="#/games">
         <p className="hint" role="status">{error ?? 'Chargement…'}</p>
         {error && <ToyButton variant="soft" icon="rotate" onClick={() => void refresh()}>Réessayer</ToyButton>}
       </PageFrame>
@@ -42,7 +42,7 @@ export function HostScreen({ id }: { id: string }) {
   }
   if (!view.is_host) {
     return (
-      <PageFrame title="Régie" tone="lavender" backHref="#/lab/cases-impro">
+      <PageFrame title="Régie" tone="lavender" backHref="#/games">
         <p className="imp-notice imp-notice--error" role="alert">Seul l’animateur peut piloter cette partie. Cette régie doit être ouverte dans le navigateur qui a créé la salle.</p>
       </PageFrame>
     );
@@ -50,9 +50,9 @@ export function HostScreen({ id }: { id: string }) {
 
   if (view.mode === 'async') {
     return (
-      <PageFrame title="Partie asynchrone" tone="lavender" backHref="#/lab/cases-impro">
+      <PageFrame title="Partie asynchrone" tone="lavender" backHref="#/games">
         <p className="plain-text">Cette partie avance toute seule: pas de régie. Ouvre-la comme un joueur.</p>
-        <div className="row-buttons"><ToyButton variant="primary" icon="play" onClick={() => go({ name: 'impro', screen: 'game', arg: view.id })}>Ouvrir la partie</ToyButton></div>
+        <div className="row-buttons"><ToyButton variant="primary" icon="play" onClick={() => go({ name: 'game', id: view.id })}>Ouvrir la partie</ToyButton></div>
       </PageFrame>
     );
   }
@@ -80,7 +80,7 @@ export function HostScreen({ id }: { id: string }) {
   const props = view.proposals.filter((p) => p.position === view.position && p.label);
 
   return (
-    <PageFrame title="Régie" subtitle={`${view.theme ?? ''} · ${phaseSummary(view)}`} tone="lavender" backHref="#/lab/cases-impro">
+    <PageFrame title="Régie" subtitle={`${view.theme ?? ''} · ${phaseSummary(view)}`} tone="lavender" backHref="#/games">
       {error && <p className="imp-notice" role="status">Connexion instable: {error}</p>}
       {actionError && <p className="imp-notice imp-notice--error" role="alert">{actionError}</p>}
 
@@ -112,7 +112,7 @@ export function HostScreen({ id }: { id: string }) {
         {view.players.length === 0 && <p className="hint">Personne pour l’instant. Partage le lien ou le QR code.</p>}
         {view.host_plays && !ended && (
           <div className="row-buttons">
-            <ToyButton variant="soft" size="s" icon="pencil" onClick={() => window.open(`#/lab/cases-impro/game/${view.id}`, '_blank', 'noopener')}>Dessiner (mon écran de joueur)</ToyButton>
+            <ToyButton variant="soft" size="s" icon="pencil" onClick={() => window.open(`#/game/${view.id}`, '_blank', 'noopener')}>Dessiner (mon écran de joueur)</ToyButton>
           </div>
         )}
       </ToyCard>
@@ -188,7 +188,7 @@ export function HostScreen({ id }: { id: string }) {
           <ToyButton variant="danger" size="s" disabled={busy} onClick={() => setConfirm('cancel')}>{inLobby ? 'Annuler la partie' : 'Interrompre la partie'}</ToyButton>
         </div>
       )}
-      {ended && <div className="row-buttons"><ToyButton variant="soft" icon="home" onClick={() => go({ name: 'impro', screen: 'home' })}>Mes parties</ToyButton></div>}
+      {ended && <div className="row-buttons"><ToyButton variant="soft" icon="home" onClick={() => go({ name: 'games' })}>Mes parties</ToyButton></div>}
 
       <ToyDialog
         open={confirm === 'cancel'}

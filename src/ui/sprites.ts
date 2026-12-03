@@ -1,5 +1,5 @@
 /**
- * Pixel art des icônes et illustrations (dessinées pour Cadavre Exquis, aucun asset tiers).
+ * Pixel art des icônes et illustrations (dessinées pour Cases Impro, aucun asset tiers).
  * Icônes: grille 12×12. `#` = couleur du texte, `o` = couleur d'accent atténuée, `.` = vide.
  */
 export interface Sprite {

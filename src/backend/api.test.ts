@@ -1,106 +1,122 @@
-import { describe, expect, it } from 'vitest';
-import { DECK_ORDER, DECK_PAGE_SIZE } from '../domain/discovery';
-import { deckCount, deckPage, deckQuery, explain, fetchAll, type Db } from './api';
+import { AuthRetryableFetchError } from '@supabase/supabase-js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-type Call = [string, ...unknown[]];
+const auth = {
+  getSession: vi.fn(),
+  getUser: vi.fn(),
+  signOut: vi.fn(),
+  signInAnonymously: vi.fn(),
+};
+const rpc = vi.fn();
+const maybeSingle = vi.fn();
+vi.mock('./client', () => ({
+  supabase: { auth, rpc: (...a: unknown[]) => rpc(...a), from: () => ({ select: () => ({ eq: () => ({ maybeSingle }) }) }) },
+}));
 
-/** Client factice: enregistre les appels de la chaîne de requête et répond avec les lignes données. */
-function fake(rows: unknown[] = [], count = 0) {
-  const calls: Call[] = [];
-  const builder: any = new Proxy(
-    {},
-    {
-      get(_, name: string) {
-        if (name === 'then') return (resolve: (v: unknown) => void) => resolve({ data: rows, error: null, count });
-        return (...args: unknown[]) => {
-          calls.push([name, ...args]);
-          return builder;
-        };
-      },
-    },
-  );
-  const client = { from: (table: string) => (calls.push(['from', table]), builder) } as unknown as Db;
-  return { client, calls };
-}
+const user = (id: string) => ({ id, is_anonymous: true, email: null });
+const load = async () => {
+  vi.resetModules();
+  return import('./api');
+};
 
-const names = (calls: Call[]) => calls.map((c) => c[0]);
-const q = { roomId: 'room-1', userId: 'me', depth: null, onlyOpen: false } as const;
+beforeEach(() => {
+  for (const m of [...Object.values(auth), rpc, maybeSingle]) m.mockReset();
+  auth.signOut.mockResolvedValue({ error: null });
+});
 
-describe('requêtes de découverte', () => {
-  it('exclut les cases finales et celles du joueur, dans la salle demandée seulement', () => {
-    const { client, calls } = fake();
-    deckQuery(client, q);
-    expect(calls).toContainEqual(['eq', 'room_id', 'room-1']);
-    expect(calls).toContainEqual(['lt', 'case_number', 4]);
-    expect(calls).toContainEqual(['neq', 'author_id', 'me']);
-    expect(names(calls)).not.toContain('or');
+describe('ouverture de la session', () => {
+  it('sans session: un compte anonyme est ouvert, une seule fois même si plusieurs écrans le demandent', async () => {
+    auth.getSession.mockResolvedValue({ data: { session: null } });
+    auth.signInAnonymously.mockResolvedValue({ data: { user: user('new') }, error: null });
+    const api = await load();
+    const [a, b] = await Promise.all([api.ensureSession(), api.ensureSession()]);
+    expect(a.userId).toBe('new');
+    expect(b).toBe(a);
+    expect(auth.signInAnonymously).toHaveBeenCalledTimes(1);
+    expect(auth.getUser).not.toHaveBeenCalled();
   });
 
-  it('ne propose jamais une case masquée à la continuation', () => {
-    const { client, calls } = fake();
-    deckQuery(client, q);
-    expect(calls).toContainEqual(['eq', 'hidden', false]);
+  it('session conservée et valide: vérifiée auprès du serveur, jamais remplacée', async () => {
+    auth.getSession.mockResolvedValue({ data: { session: { user: user('old') } } });
+    auth.getUser.mockResolvedValue({ data: { user: user('old') }, error: null });
+    const api = await load();
+    expect((await api.ensureSession()).userId).toBe('old');
+    expect(auth.getUser).toHaveBeenCalledTimes(1);
+    expect(auth.signInAnonymously).not.toHaveBeenCalled();
+    expect(auth.signOut).not.toHaveBeenCalled();
   });
 
-  it('filtre par profondeur et par « sans suite » seulement à la demande', () => {
-    const plain = fake();
-    deckQuery(plain.client, q);
-    expect(plain.calls.filter((c) => c[0] === 'eq').map((c) => c[1])).toEqual(['room_id', 'hidden']);
-
-    const filtered = fake();
-    deckQuery(filtered.client, { ...q, depth: 2, onlyOpen: true });
-    expect(filtered.calls).toContainEqual(['eq', 'case_number', 2]);
-    expect(filtered.calls).toContainEqual(['eq', 'child_count', 0]);
+  it('compte supprimé par une réinitialisation de la base: session locale effacée, nouveau compte anonyme', async () => {
+    auth.getSession.mockResolvedValue({ data: { session: { user: user('gone') } } });
+    auth.getUser.mockResolvedValue({ data: { user: null }, error: { message: 'User from sub claim in JWT does not exist', status: 403 } });
+    auth.signInAnonymously.mockResolvedValue({ data: { user: user('fresh') }, error: null });
+    const api = await load();
+    expect((await api.ensureSession()).userId).toBe('fresh');
+    expect(auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+    expect(auth.signInAnonymously).toHaveBeenCalledTimes(1);
   });
 
-  it('lit une page dans un ordre total, avec le décompte exact', async () => {
-    const { client, calls } = fake([], 347);
-    const page = await deckPage(q, DECK_PAGE_SIZE, DECK_PAGE_SIZE, client);
-    expect(page.total).toBe(347);
-    expect(calls.filter((c) => c[0] === 'order').map((c) => c[1])).toEqual([...DECK_ORDER]);
-    expect(calls.filter((c) => c[0] === 'order').every((c) => (c[2] as any).ascending === true)).toBe(true);
-    expect(calls).toContainEqual(['range', DECK_PAGE_SIZE, 2 * DECK_PAGE_SIZE - 1]);
-    expect(calls).toContainEqual(['select', '*', { count: 'exact', head: false }]);
+  it('hors connexion: la session locale est gardée (rien n’est effacé sur une simple panne réseau)', async () => {
+    auth.getSession.mockResolvedValue({ data: { session: { user: user('old') } } });
+    auth.getUser.mockResolvedValue({ data: { user: null }, error: new AuthRetryableFetchError('Failed to fetch', 0) });
+    const api = await load();
+    expect((await api.ensureSession()).userId).toBe('old');
+    expect(auth.signOut).not.toHaveBeenCalled();
+    expect(auth.signInAnonymously).not.toHaveBeenCalled();
   });
 
-  it('compte sans rapatrier les lignes', async () => {
-    const { client, calls } = fake([], 1500);
-    expect(await deckCount({ ...q, onlyOpen: true }, client)).toBe(1500);
-    expect(calls).toContainEqual(['select', '*', { count: 'exact', head: true }]);
+  it('échec de connexion anonyme: erreur lisible, et la prochaine demande réessaie', async () => {
+    auth.getSession.mockResolvedValue({ data: { session: null } });
+    auth.signInAnonymously.mockResolvedValueOnce({ data: { user: null }, error: { message: 'Anonymous sign-ins are disabled' } });
+    const api = await load();
+    await expect(api.ensureSession()).rejects.toThrow(/anonymes ne sont pas activées/);
+    auth.signInAnonymously.mockResolvedValueOnce({ data: { user: user('ok') }, error: null });
+    expect((await api.ensureSession()).userId).toBe('ok');
+  });
+
+  it('resetSession force une nouvelle vérification à la demande suivante', async () => {
+    auth.getSession.mockResolvedValue({ data: { session: { user: user('a') } } });
+    auth.getUser.mockResolvedValue({ data: { user: user('a') }, error: null });
+    const api = await load();
+    await api.ensureSession();
+    await api.ensureSession();
+    expect(auth.getUser).toHaveBeenCalledTimes(1);
+    api.resetSession();
+    await api.ensureSession();
+    expect(auth.getUser).toHaveBeenCalledTimes(2);
   });
 });
 
-describe('lecture exhaustive', () => {
-  const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: i }));
-
-  it('ne tronque pas au-delà de 1 000 lignes', async () => {
-    const pages = [rows(1000), rows(1000), rows(337)];
-    const asked: [number, number][] = [];
-    const all = await fetchAll((a, b) => {
-      asked.push([a, b]);
-      return Promise.resolve({ data: pages[asked.length - 1], error: null });
-    });
-    expect(all).toHaveLength(2337);
-    expect(asked).toEqual([[0, 999], [1000, 1999], [2000, 2999]]);
+describe('profil', () => {
+  it('lit le pseudonyme existant', async () => {
+    maybeSingle.mockResolvedValue({ data: { nickname: 'Lou' }, error: null });
+    const api = await load();
+    expect(await api.getNickname('u')).toBe('Lou');
+    expect(rpc).not.toHaveBeenCalled();
   });
 
-  it('s’arrête sur une page vide quand le total est un multiple de la taille de page', async () => {
-    const pages = [rows(1000), []];
-    let n = 0;
-    const all = await fetchAll(() => Promise.resolve({ data: pages[n++], error: null }));
-    expect(all).toHaveLength(1000);
-    expect(n).toBe(2);
+  it('un compte sans profil en reçoit un (ensure_profile) au lieu de rester bloqué', async () => {
+    maybeSingle.mockResolvedValue({ data: null, error: null });
+    rpc.mockResolvedValue({ data: 'Joueur ab12', error: null });
+    const api = await load();
+    expect(await api.getNickname('u')).toBe('Joueur ab12');
+    expect(rpc).toHaveBeenCalledWith('ensure_profile');
   });
 
-  it('remonte l’erreur du serveur au lieu de renvoyer un résultat partiel', async () => {
-    await expect(fetchAll(() => Promise.resolve({ data: null, error: { message: 'boom' } }))).rejects.toThrow('boom');
+  it('refuse un pseudonyme vide ou trop long avant tout appel serveur', async () => {
+    const api = await load();
+    await expect(api.setNickname('u', '   ')).rejects.toThrow(/1 à 24/);
+    await expect(api.setNickname('u', 'x'.repeat(25))).rejects.toThrow(/1 à 24/);
+    expect(maybeSingle).not.toHaveBeenCalled();
   });
 });
 
-describe('messages d’erreur du serveur', () => {
-  it('explique clairement un thème expiré et une case masquée', () => {
-    expect(explain({ message: 'GAME_EXPIRED' })).toMatch(/période est terminée/);
-    expect(explain({ message: 'PARENT_HIDDEN' })).toMatch(/masqué/);
-    expect(explain({ message: 'ALREADY_REPORTED' })).toMatch(/déjà signalé/);
+describe('messages', () => {
+  it('traduit les codes du serveur et les pannes réseau', async () => {
+    const api = await load();
+    expect(api.explain({ message: 'FORBIDDEN' })).toMatch(/administration/);
+    expect(api.explain({ message: 'THEME_DUPLICATE' })).toMatch(/existe déjà/);
+    expect(api.explain(new Error('Failed to fetch'))).toBe('Pas de connexion au serveur.');
+    expect(api.explain({ message: 'RATE_LIMITED' })).toMatch(/Trop d’actions/);
   });
 });

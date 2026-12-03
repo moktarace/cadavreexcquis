@@ -271,7 +271,6 @@ describe('placement dans l’éditeur', () => {
     s.pointerUp();
     s.setTool('eraser');
     expect(s.tool).toBe('pen');
-    expect(s.beginStamp('x')).toBe(false);
     samePixels(s.current().pixels, before);
     s.placeMimo();
     expect(s.project.pixels[20 * WIDTH + 5]).toBe(0);

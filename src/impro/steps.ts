@@ -79,7 +79,7 @@ export function deletionNotice(expiresAt: string | null, now = Date.now()): stri
 
 /** Lien de partie (base de l'application incluse, compatible GitHub Pages). */
 export function improLink(base: string, kind: 'join' | 'display' | 'game' | 'host', arg: string) {
-  return `${base.replace(/\/$/, '')}/#/lab/cases-impro/${kind}/${arg}`;
+  return `${base.replace(/\/$/, '')}/#/${kind}/${arg}`;
 }
 
 /** Texte de situation pour l'accessibilité et les statuts. */

@@ -3,7 +3,7 @@ import { go } from '../app/router';
 import { PageFrame } from '../ui/Page';
 import { ToyButton, ToyCard } from '../ui';
 import { joinGame, peekInvite } from './api';
-import { NicknameCard, errorText } from './Home';
+import { NicknameCard, errorText } from './forms';
 import type { ImproInvite } from './types';
 
 /** Ce qu'un lien d'invitation révèle (mode, thème, animateur), puis l'entrée dans la partie. */
@@ -20,7 +20,7 @@ export function JoinScreen({ token }: { token: string }) {
     setError(null);
     try {
       const r = await joinGame(token);
-      go({ name: 'impro', screen: 'game', arg: r.game.id }, true);
+      go({ name: 'game', id: r.game.id }, true);
     } catch (e) {
       setError(errorText(e));
       setBusy(false);
@@ -28,7 +28,7 @@ export function JoinScreen({ token }: { token: string }) {
   };
 
   return (
-    <PageFrame title="Cases Impro" subtitle="Dessiner. Voter. Recommencer." tone="lavender" backHref="#/lab/cases-impro">
+    <PageFrame title="Cases Impro" subtitle="Dessiner. Voter. Recommencer." tone="lavender" backHref="#/">
       {peek && (
         <ToyCard tone="yellow" title={`${peek.from} t’invite à dessiner une BD`} icon="pencil">
           <p className="plain-text">{peek.theme ? <>Thème : <strong>{peek.theme}</strong></> : 'Le thème sera dévoilé au lancement.'}</p>

@@ -6,6 +6,7 @@ import { improPath, type ImproStep, type ImproView } from './types';
 const rpcMock = vi.fn();
 const uploadMock = vi.fn();
 const signedMock = vi.fn();
+const resetMock = vi.fn();
 vi.mock('../backend/client', () => ({
   supabase: { rpc: (...a: unknown[]) => rpcMock(...a), storage: { from: (b: string) => ({ upload: (...a: unknown[]) => uploadMock(b, ...a), createSignedUrls: (...a: unknown[]) => signedMock(b, ...a) }) } },
 }));
@@ -19,10 +20,11 @@ vi.mock('../backend/api', () => ({
     }
   },
   ensureSession: async () => ({ userId: '11111111-1111-1111-1111-111111111111', isAnonymous: true, email: null }),
+  resetSession: () => resetMock(),
 }));
 
 const api = await import('./api');
-const SQL = ['0019_impro_engine.sql', '0020_impro_live_timer.sql'].map((f) => readFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url), 'utf8')).join('\n');
+const SQL = ['0003_impro_engine.sql', '0004_storage.sql'].map((f) => readFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url), 'utf8')).join('\n');
 
 const live = (over: Partial<ImproView> = {}): Pick<ImproView, 'mode' | 'step' | 'position' | 'total_cases' | 'counts'> => ({
   mode: 'live',
@@ -95,8 +97,8 @@ describe('textes et liens', () => {
   });
 
   it('construit des liens compatibles GitHub Pages sans doubler le slash', () => {
-    expect(improLink('https://x.github.io/app/', 'join', 'abc')).toBe('https://x.github.io/app/#/lab/cases-impro/join/abc');
-    expect(improLink('https://x.github.io/app', 'display', 'tok')).toBe('https://x.github.io/app/#/lab/cases-impro/display/tok');
+    expect(improLink('https://x.github.io/app/', 'join', 'abc')).toBe('https://x.github.io/app/#/join/abc');
+    expect(improLink('https://x.github.io/app', 'display', 'tok')).toBe('https://x.github.io/app/#/display/tok');
   });
 
 });
@@ -113,7 +115,12 @@ describe('contrat avec la base', () => {
     const u = '11111111-1111-1111-1111-111111111111';
     const path = improPath(u, '22222222-2222-2222-2222-222222222222', '33333333-3333-3333-3333-333333333333');
     expect(path).toMatch(/^[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.png$/);
-    expect(SQL).toContain('^[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}\\.png$');
+    // La base exige exactement cette forme (identifiants UUID, extension .png): le même motif doit accepter ce chemin.
+    const pattern = /p_name !~ '([^']+)'/.exec(SQL)?.[1];
+    expect(pattern).toBeDefined();
+    expect(new RegExp(pattern!).test(path)).toBe(true);
+    expect(new RegExp(pattern!).test(`${path}.exe`)).toBe(false);
+    expect(new RegExp(pattern!).test(`../${path}`)).toBe(false);
   });
 });
 
@@ -122,6 +129,28 @@ describe('appels serveur', () => {
     rpcMock.mockReset();
     uploadMock.mockReset();
     signedMock.mockReset();
+    resetMock.mockReset();
+  });
+
+  it('identité refusée (compte supprimé par une réinitialisation): session rouverte, appel repris une seule fois', async () => {
+    rpcMock.mockResolvedValueOnce({ data: null, error: { message: 'NOT_AUTHENTICATED' } }).mockResolvedValueOnce({ data: [], error: null });
+    expect(await api.myGames()).toEqual([]);
+    expect(resetMock).toHaveBeenCalledTimes(1);
+    expect(rpcMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('identité refusée deux fois: erreur claire, jamais de boucle', async () => {
+    rpcMock.mockResolvedValue({ data: null, error: { message: 'JWT expired', code: 'PGRST301' } });
+    await expect(api.getGame('g')).rejects.toBeInstanceOf(Error);
+    expect(rpcMock).toHaveBeenCalledTimes(2);
+    expect(resetMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('une autre erreur n’ouvre pas de nouvelle session', async () => {
+    rpcMock.mockResolvedValue({ data: null, error: { message: 'GAME_FULL' } });
+    await expect(api.joinGame('t')).rejects.toMatchObject({ code: 'GAME_FULL' });
+    expect(resetMock).not.toHaveBeenCalled();
+    expect(rpcMock).toHaveBeenCalledTimes(1);
   });
 
   it('traduit les codes de la base en messages, sans exposer le détail technique', async () => {

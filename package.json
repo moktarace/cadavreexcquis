@@ -1,5 +1,5 @@
 {
-  "name": "case-ludique",
+  "name": "cases-impro",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -13,18 +13,17 @@
     "start": "vite",
     "db:themes": "vite-node scripts/theme-bank-sql.ts",
     "db:apply": "node scripts/apply-db.mjs",
-    "db:check": "node scripts/check-sql.mjs && node scripts/check-impro.mjs",
+    "db:check": "node scripts/check-core.mjs && node scripts/check-impro.mjs",
     "db:impro": "node scripts/check-impro.mjs",
     "e2e:impro": "node scripts/e2e-impro.mjs",
     "e2e:impro-async": "node scripts/e2e-impro-async.mjs",
     "e2e:impro-display": "node scripts/e2e-impro-display.mjs",
     "perf:impro": "node scripts/perf-impro.mjs",
     "db:pg-bootstrap": "node scripts/pg-bootstrap.mjs",
-    "db:concurrency": "node scripts/check-concurrency.mjs",
     "db:impro-concurrency": "node scripts/check-impro-concurrency.mjs",
     "push:setup": "node scripts/push-setup.mjs",
-    "db:stickers": "vite-node scripts/stickers-sql.ts",
-    "mimo:sheet": "vite-node scripts/mimo-sheet.ts"
+    "mimo:sheet": "vite-node scripts/mimo-sheet.ts",
+    "db:core": "node scripts/check-core.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.0",

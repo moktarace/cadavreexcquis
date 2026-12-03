@@ -22,7 +22,7 @@ export function parsePush(raw: string | null | undefined): PushData | null {
       title: d.title.slice(0, 80),
       body: d.body.slice(0, 240),
       url: internalPath(d.url),
-      tag: typeof d.tag === 'string' ? d.tag.slice(0, 120) : 'case-ludique',
+      tag: typeof d.tag === 'string' ? d.tag.slice(0, 120) : 'cases-impro',
     };
   } catch {
     return null;
@@ -63,7 +63,7 @@ export function pushSupport(env: PushEnv): PushSupport {
 
 export const PUSH_SUPPORT_MESSAGES: Record<Exclude<PushSupport, { ok: true }>['reason'], string> = {
   'ios-not-installed':
-    'Sur iPhone et iPad, les notifications ne fonctionnent que si Cadavre Exquis est installé sur l’écran d’accueil (Partager > Sur l’écran d’accueil), puis ouvert depuis son icône.',
+    'Sur iPhone et iPad, les notifications ne fonctionnent que si Cases Impro est installé sur l’écran d’accueil (Partager > Sur l’écran d’accueil), puis ouvert depuis son icône.',
   insecure: 'Les notifications exigent une connexion sécurisée (HTTPS).',
   'no-service-worker': 'Ce navigateur ne permet pas le fonctionnement hors ligne ni les notifications.',
   unsupported: 'Ce navigateur ne prend pas en charge les notifications Web Push.',

@@ -4,6 +4,7 @@ vi.mock('../backend/client', () => ({ supabase: null }));
 vi.mock('../backend/api', () => ({
   ApiError: class ApiError extends Error {},
   ensureSession: async () => ({ userId: 'u', isAnonymous: true, email: null }),
+  resetSession: () => {},
 }));
 const { IMAGE_HINTS, RENEW_AFTER_MS, UrlCache, voteEnabled } = await import('./images');
 

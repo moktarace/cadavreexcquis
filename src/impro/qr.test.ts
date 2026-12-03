@@ -23,7 +23,7 @@ function decode(matrix: boolean[][], scale = 4): string | null {
 }
 
 describe('QR code', () => {
-  const samples = ['a', 'https://moktarace.github.io/cadavreexcquis/#/lab/cases-impro/join/' + 'ab12'.repeat(16), 'x'.repeat(60), 'é à 😀 Cases Impro', 'y'.repeat(150), 'z'.repeat(250)];
+  const samples = ['a', 'https://moktarace.github.io/cadavreexcquis/#/join/' + 'ab12'.repeat(16), 'x'.repeat(60), 'é à 😀 Cases Impro', 'y'.repeat(150), 'z'.repeat(250)];
 
   for (const level of ['L', 'M'] as QrLevel[]) {
     it.each(samples)(`se relit à l'identique (correction ${level}): %s`, (text) => {

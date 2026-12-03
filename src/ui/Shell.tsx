@@ -3,21 +3,6 @@ import { PixelIcon } from './PixelIcon';
 import type { IconName } from './sprites';
 import { ToyButton } from './Toy';
 
-// ───────────── Logo ─────────────
-
-export function Logo({ compact }: { compact?: boolean }) {
-  return (
-    <div className={`logo ${compact ? 'logo--compact' : ''}`} role="img" aria-label="Cadavre Exquis">
-      <PixelIcon name="star" size={compact ? 14 : 22} className="logo__star logo__star--l" />
-      <span className="logo__text" aria-hidden="true">
-        <span>Cadavre</span>
-        <span>Exquis</span>
-      </span>
-      <PixelIcon name="star" size={compact ? 14 : 22} className="logo__star logo__star--r" />
-    </div>
-  );
-}
-
 // ───────────── ScreenHeader ─────────────
 
 interface ScreenHeaderProps {
