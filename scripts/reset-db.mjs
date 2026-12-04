@@ -40,8 +40,17 @@ const identity = identityOf(parsed);
 const isSupabase = isSupabaseIdentity(identity);
 const masked = maskUrl(parsed);
 
-const client = new pg.Client({ connectionString: dbUrl, ssl: isSupabase ? { rejectUnauthorized: false } : undefined });
-await client.connect();
+const client = new pg.Client({ connectionString: dbUrl, ssl: isSupabase ? { rejectUnauthorized: false } : undefined, connectionTimeoutMillis: 15_000 });
+try {
+  await client.connect();
+} catch (e) {
+  const hint = /ENOTFOUND|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH/.test(String(e.code ?? e.message))
+    ? ' Un hôte db.<ref>.supabase.co est souvent en IPv6 seulement: utiliser l\'URI « Session pooler » (Connect > Session pooler, port 5432).'
+    : /Tenant or user not found/i.test(e.message)
+      ? ' Mauvais serveur de pooler: copier l\'URI exacte affichée dans Connect > Session pooler.'
+      : /password authentication failed/i.test(e.message) ? ' Mot de passe de la base refusé.' : '';
+  die(`connexion impossible (${e.code ?? e.message}).${hint}`, 1);
+}
 const q = async (sql, params) => (await client.query(sql, params)).rows;
 const scalar = async (sql, params) => Object.values((await q(sql, params))[0] ?? {})[0];
 const exists = async (rel) => (await scalar('select to_regclass($1) is not null', [rel])) === true;
