@@ -1,4 +1,4 @@
-// Cases Impro, mode asynchrone de bout en bout: trois téléphones indépendants (Chromium), aucune régie, aucun animateur.
+// Cases Impro, mode asynchrone immédiat de bout en bout: trois téléphones indépendants (Chromium), aucune régie, aucun animateur, aucun salon d'attente.
 // Même méthode que e2e-impro.mjs: vraie application (Vite), vrai SQL des migrations derrière le FAUX Supabase de scripts/e2e-server.mjs.
 //   PW_DIR=/chemin/avec/playwright node scripts/e2e-impro-async.mjs
 import { spawn } from 'node:child_process';
@@ -50,13 +50,14 @@ const draw = async (page, seed = 0) => {
   for (let i = 1; i <= 12; i++) await page.mouse.move(b.x + b.width * (0.2 + seed * 0.1 + i * 0.04), b.y + b.height * (0.3 + (i % 4) * 0.1), { steps: 3 });
   await page.mouse.up();
 };
-// Le dernier à dessiner voit directement l'ouverture des votes (aucun animateur): il n'y a pas d'écran « Dessin envoyé » pour lui.
-const sendDrawing = async (page, seed, last = false) => {
+// `after`: ce que le joueur voit une fois son dessin envoyé (en recrutement: l'écran « Ta proposition est envoyée »).
+const sendDrawing = async (page, seed, after = 'Dessin envoyé') => {
   await draw(page, seed);
   await tap(page, 'Envoyer ma case');
   await tap(page, 'Envoyer', page.getByRole('dialog'));
-  await seen(page, last ? 'Touche la proposition' : 'Dessin envoyé');
+  await seen(page, after);
 };
+const SENT = 'Ta proposition est envoyée';
 // Le dernier votant voit directement le tour suivant (le résultat est calculé par le serveur): pas d'écran « Vote enregistré ».
 const vote = async (page, last = false) => {
   await seen(page, 'Touche la proposition');
@@ -83,40 +84,71 @@ const cron = () => fake.db.query('select impro_advance_due()');
 
 const [u1, u2, u3] = [await newPhone(), await newPhone(), await newPhone()];
 let gameUrl;
-const game = async () => (await fake.db.query("select id, status, position, total_cases from impro_games where mode = 'async' order by created_at limit 1")).rows[0];
+let gameId;
+const game = async () => (await fake.db.query("select id, status, position, total_cases, recruiting from impro_games where mode = 'async' order by created_at limit 1")).rows[0];
+const setCases = async (n) => {
+  await fake.db.query('alter table impro_games disable trigger impro_games_guard');
+  await fake.db.query('update impro_games set total_cases = $1 where id = $2', [n, gameId]);
+  await fake.db.query('alter table impro_games enable trigger impro_games_guard');
+};
 
-await step('trois joueurs cherchent une partie en même temps: une seule partie, lancée automatiquement, sans salon orphelin', async () => {
-  for (const [p, name] of [[u1, 'Lou'], [u2, 'Max'], [u3, 'Zoé']]) {
-    await p.page.goto(`${BASE}#/`);
-    await nick(p.page, name);
-    await p.page.getByLabel('Dessinateurs').selectOption('3');
-  }
+await step('« Jouer en asynchrone »: le stylet est disponible tout de suite, sans salon d\'attente ni réglage', async () => {
+  for (const [p, name] of [[u1, 'Lou'], [u2, 'Max'], [u3, 'Zoé']]) await nick(p.page, name);
   const ids = (await fake.db.query("select id from profiles where nickname in ('Lou', 'Max', 'Zoé')")).rows;
   if (ids.length !== 3) throw new Error(`${ids.length} profils`);
   for (const { id } of ids) await fake.db.query("insert into push_subscriptions(user_id, endpoint, p256dh, auth) values ($1, $2, 'k', 'a')", [id, `https://push.example/${id}`]);
+  await seen(u1.page, 'Jouer en asynchrone');
   await shot(u1.page, '01-accueil-async');
-  await Promise.all([u1, u2, u3].map((p) => tap(p.page, 'Trouver une partie')));
-  for (const p of [u1, u2, u3]) await p.page.waitForURL(/#\/game\//, T);
-  // Parties courtes pour le test (2 cases): réglage direct en base, comme dans e2e-impro.
-  await fake.db.query('alter table impro_games disable trigger impro_games_guard');
-  await fake.db.query("update impro_games set total_cases = 2 where mode = 'async'");
-  await fake.db.query('alter table impro_games enable trigger impro_games_guard');
-  for (const p of [u1, u2, u3]) await p.page.locator('canvas[aria-label^="Zone de dessin"]').waitFor(T);
-  const games = (await fake.db.query("select status, (select count(*)::int from impro_players p where p.game_id = g.id) n from impro_games g where mode = 'async'")).rows;
-  if (games.length !== 1 || games[0].n !== 3 || games[0].status !== 'drawing') throw new Error(JSON.stringify(games));
+  await tap(u1.page, 'Jouer en asynchrone');
+  await u1.page.waitForURL(/#\/game\//, T);
+  await u1.page.locator('canvas[aria-label^="Zone de dessin"]').waitFor(T);
+  if (await u1.page.getByText('On attend les dessinateurs').count()) throw new Error('un salon d\'attente est apparu');
+  const g = await game();
+  const n = (await fake.db.query('select count(*)::int n from impro_players where game_id = $1', [g.id])).rows[0].n;
+  if (g.status !== 'drawing' || !g.recruiting || n !== 1) throw new Error(JSON.stringify([g, n]));
+  gameId = g.id;
   gameUrl = u1.page.url();
+  await seen(u1.page, 'Pas de chronomètre');
   await shot(u1.page, '02-editeur-async');
 });
-await step('tour 1: chacun dessine à son rythme (un joueur ferme l\'application puis revient), les votes s\'ouvrent sans animateur', async () => {
-  await sendDrawing(u1.page, 0);
-  await seen(u1.page, '1/3 dessins terminés');
+await step('après l\'envoi: « Ta proposition est envoyée », la recherche continue sans le joueur; « Dessiner encore » ouvre une autre partie', async () => {
+  await sendDrawing(u1.page, 0, SENT);
+  await seen(u1.page, 'On s’occupe de trouver les autres dessinateurs');
+  await seen(u1.page, 'Fin du délai de dessin dans');
+  await seen(u1.page, 'Il faut au moins deux dessins');
+  // Les notifications ne sont pas disponibles dans ce faux environnement: on ne promet donc pas d'alerte.
+  if (await u1.page.getByText('Tu seras prévenu').count()) throw new Error('alerte promise sans notifications actives');
+  await seen(u1.page, 'Reviens dans « Mes parties »');
+  await u1.page.waitForTimeout(600);
+  await shot(u1.page, '03-proposition-envoyee');
+  await tap(u1.page, 'Dessiner encore');
+  await u1.page.waitForURL((u) => u.href.includes('#/game/') && u.href !== gameUrl, T);
+  await u1.page.locator('canvas[aria-label^="Zone de dessin"]').waitFor(T);
+  const games = (await fake.db.query("select id, (select count(*)::int from impro_proposals x where x.game_id = g.id) d from impro_games g where mode = 'async' order by created_at")).rows;
+  if (games.length !== 2 || games[0].id !== gameId || games[0].d !== 1 || games[1].d !== 0) throw new Error(JSON.stringify(games));
+  await u1.page.goto(gameUrl);
+  await seen(u1.page, SENT);
+});
+await step('deux autres joueurs appuient en même temps: ils rejoignent la partie qui a déjà un dessin, et dessinent aussitôt', async () => {
+  await Promise.all([u2, u3].map((p) => tap(p.page, 'Jouer en asynchrone')));
+  for (const p of [u2, u3]) await p.page.waitForURL(/#\/game\//, T);
+  for (const p of [u2, u3]) await p.page.locator('canvas[aria-label^="Zone de dessin"]').waitFor(T);
+  for (const p of [u2, u3]) if (p.page.url() !== gameUrl) throw new Error('un joueur n\'a pas rejoint la partie existante');
+  const n = (await fake.db.query('select count(*)::int n from impro_players where game_id = $1', [gameId])).rows[0].n;
+  if (n !== 3) throw new Error(`${n} joueurs`);
+});
+await step('tour 1: chacun publie à son rythme (un joueur ferme l\'application puis revient); à la fin du délai, les votes s\'ouvrent sans animateur', async () => {
   await u1.page.close();
-  await sendDrawing(u2.page, 1);
-  await sendDrawing(u3.page, 2, true);
+  await sendDrawing(u2.page, 1, SENT);
+  await sendDrawing(u3.page, 2, SENT);
+  await seen(u3.page, '3/4 dessinateurs, 3 dessins envoyés');
+  await setCases(2);
+  await backdate();
+  await cron();
   u1.page = await u1.ctx.newPage();
   await u1.page.goto(gameUrl);
   await seen(u1.page, 'Touche la proposition');
-  await shot(u1.page, '03-vote-async');
+  await shot(u1.page, '04-vote-async');
   await vote(u1.page);
   await vote(u2.page);
   await vote(u3.page, true);
@@ -128,7 +160,7 @@ await step('la case survivante est choisie automatiquement et le tour suivant d�
   const sent = u2.page;
   await sendDrawing(sent, 4);
   await seen(sent, 'Case survivante n°1');
-  await shot(sent, '04-attente-case-survivante');
+  await shot(sent, '05-attente-case-survivante');
 });
 await step('un joueur absent ne bloque pas: l\'échéance fait avancer la partie jusqu\'au vote puis à la fin', async () => {
   await sendDrawing(u1.page, 3);
@@ -142,37 +174,51 @@ await step('un joueur absent ne bloque pas: l\'échéance fait avancer la partie
   // Zoé avait l'éditeur ouvert: il n'est pas retiré brutalement, elle choisit de voir la suite.
   await tap(u3.page, 'Voir la suite');
   for (const p of [u1, u2, u3]) await seen(p.page, 'La BD est terminée');
-  const v = (await fake.db.query("select status, ended_reason, (select count(*)::int from impro_results r where r.game_id = g.id) n from impro_games g where mode = 'async'")).rows[0];
+  const v = (await fake.db.query("select status, ended_reason, (select count(*)::int from impro_results r where r.game_id = g.id) n from impro_games g where id = $1", [gameId])).rows[0];
   if (v.status !== 'finished' || v.n !== 2) throw new Error(JSON.stringify(v));
-  await shot(u2.page, '05-fin-async');
+  await shot(u2.page, '06-fin-async');
 });
 await step('notifications: début, votes, nouvelle case, fin — jamais « case survivante » en double, jamais à celui qui agit', async () => {
   const rows = (await fake.db.query("select kind, count(*)::int n from notifications where kind like 'impro_%' group by kind order by kind")).rows;
   const kinds = rows.map((r) => r.kind);
-  for (const k of ['impro_draw', 'impro_finished', 'impro_started', 'impro_vote']) if (!kinds.includes(k)) throw new Error(`manque ${k}: ${kinds}`);
-  if (kinds.includes('impro_survivor')) throw new Error('message redondant');
+  for (const k of ['impro_draw', 'impro_finished', 'impro_vote']) if (!kinds.includes(k)) throw new Error(`manque ${k}: ${kinds}`);
+  if (kinds.includes('impro_survivor') || kinds.includes('impro_started')) throw new Error(`message inutile: ${kinds}`);
 });
 await step('exports et propositions déjà révélées accessibles en fin de partie', async () => {
   await seen(u2.page, 'Exporter avant la suppression');
   await tap(u2.page, 'Toutes les propositions déjà révélées');
   await seen(u2.page, 'Case 1');
   await seen(u2.page, 'autres propositions');
-  await shot(u2.page, '06-propositions-revelees');
+  await shot(u2.page, '07-propositions-revelees');
   await u2.page.getByRole('button', { name: 'Fermer', exact: true }).last().tap(T);
+});
+await step('options avancées: cachées par défaut; un autre réglage supprime le salon vide de ce joueur et en ouvre un nouveau', async () => {
+  const p = u1.page;
+  await p.goto(`${BASE}#/`);
+  if (await p.getByLabel('Dessinateurs').count()) throw new Error('options avancées visibles par défaut');
+  await tap(p, 'Options avancées');
+  await p.getByLabel('Dessinateurs').selectOption('3');
+  await shot(p, '08-options-avancees');
+  await tap(p, 'Jouer en asynchrone');
+  await p.waitForURL(/#\/game\//, T);
+  await p.locator('canvas[aria-label^="Zone de dessin"]').waitFor(T);
+  const rows = (await fake.db.query("select status, max_players, recruiting from impro_games where mode = 'async' order by created_at")).rows;
+  if (rows.length !== 2 || rows[1].max_players !== 3 || rows[1].status !== 'drawing') throw new Error(JSON.stringify(rows));
 });
 await step('parties simultanées: partie privée en plus, liste classée par ce qu\'il y a à faire', async () => {
   const p = u1.page;
   await p.goto(`${BASE}#/games`);
   await seen(p, 'Terminées (1)');
+  await seen(p, 'À dessiner (1)');
   await p.goto(`${BASE}#/`);
   await tap(p, 'Partie privée entre amis');
   await seen(p, 'Copier le lien d’invitation');
   await seen(p, 'au moins 3 dessinateurs');
-  await shot(p, '07-partie-privee');
+  await shot(p, '09-partie-privee');
   await p.goto(`${BASE}#/games`);
-  await seen(p, 'En attente des autres (1)');
+  await seen(p, 'En attente de joueurs (1)');
   await seen(p, 'Terminées (1)');
-  await shot(p, '08-liste-parties');
+  await shot(p, '10-liste-parties');
 });
 await step('jamais de contact avec un vrai Supabase', async () => {
   if (fake.log.some((l) => /supabase\.co/.test(l))) throw new Error('requête vers un vrai Supabase');

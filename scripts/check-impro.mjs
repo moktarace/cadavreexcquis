@@ -52,7 +52,8 @@ const backdate = async (g, { deadline = false, activityDays = 0 } = {}) => {
   if (activityDays) await db.query('update impro_games set last_activity_at = now() - make_interval(days => $2) where id = $1', [g.id, activityDays]);
   await db.exec('alter table impro_games enable trigger impro_games_guard');
 };
-const cron = async () => (await db.query('select public.impro_advance_due() n')).rows[0].n;
+// La tâche planifiée tourne sans utilisateur: on efface l'identité laissée par le dernier appel client.
+const cron = async () => { await db.exec("select set_config('request.jwt.claim.sub', '', false)"); return (await db.query('select public.impro_advance_due() n')).rows[0].n; };
 
 /** Joue une case async: tout le monde dessine; chacun vote pour l'auteur suivant (cercle); renvoie la vue finale de la case. */
 const playRound = async (g, names, pos) => {
@@ -67,7 +68,7 @@ const playRound = async (g, names, pos) => {
 // ───────────── Paramètres, droits fermés ─────────────
 await check('impro_rules: durées centralisées', async () => {
   const r = await rpc('alice', 'impro_rules');
-  if (r.retention_hours !== 48 || r.reminder_hours !== 24 || r.abandon_days !== 7 || r.empty_rounds_max !== 2) throw new Error(JSON.stringify(r));
+  if (r.retention_hours !== 48 || r.reminder_hours !== 24 || r.abandon_days !== 7 || r.empty_rounds_max !== 2 || r.recruit.empty_abandon_hours !== 48 || r.recruit.resume_ratio !== 0.5) throw new Error(JSON.stringify(r));
   if (r.live.draw_seconds !== 180 || r.live.vote_seconds !== 60 || r.players.async_min !== 3 || r.players.async_max !== 10) throw new Error(JSON.stringify(r));
 });
 await check('tables fermées: aucune lecture ni écriture directe (privilèges retirés, puis RLS seule)', async () => {
@@ -99,7 +100,7 @@ await check('contrat: la vue JSON expose exactement les champs attendus par le c
   const g = await lobby('async', 'alice', ['bob', 'chloe']);
   await submit('alice', g, 1); await submit('bob', g, 1); await submit('chloe', g, 1);
   const v = await view('alice', g.id);
-  const keys = 'id mode status step visibility theme theme_secret total_cases position min_players max_players draw_seconds vote_seconds host_plays host deadline_at paused seconds_left server_now rev role is_host is_player my_action invite_token display_token counts players proposals cases my_proposal my_vote created_at finished_at expires_at purged_at ended_reason'.split(' ');
+  const keys = 'id mode status step visibility recruiting theme theme_secret total_cases position min_players max_players draw_seconds vote_seconds host_plays host deadline_at paused seconds_left server_now rev role is_host is_player my_action invite_token display_token counts players proposals cases my_proposal my_vote created_at finished_at expires_at purged_at ended_reason'.split(' ');
   if (Object.keys(v).sort().join() !== [...keys].sort().join()) throw new Error(`écart: ${Object.keys(v).filter((k) => !keys.includes(k))} / ${keys.filter((k) => !(k in v))}`);
   const pk = 'id position label image_path mine author votes selected'.split(' ');
   if (Object.keys(v.proposals[0]).sort().join() !== [...pk].sort().join()) throw new Error(`proposition: ${Object.keys(v.proposals[0])}`);
@@ -760,57 +761,173 @@ await check('droits: purge, rappels, orphelins et planification réservés au se
 });
 
 // ───────────── Chantier D: mode asynchrone, matchmaking, notifications ─────────────
-const mm = (u, total = 4, max = 4, hours = 24) => rpc(u, 'impro_matchmake', [total, max, hours]);
-const openLobbies = async () => (await raw("select id, total_cases, max_players, draw_seconds, status, visibility from impro_games where mode = 'async' and visibility = 'open' and status = 'lobby'"));
+const mm = (u, total, max, hours) => rpc(u, 'impro_matchmake', [total ?? null, max ?? null, hours ?? null]);
+// Ferme toutes les parties en recrutement restantes (chaque scénario repart d'une recherche vierge).
+const closeOpen = async () => {
+  await db.exec('alter table impro_games disable trigger impro_games_guard');
+  await db.query("update impro_games set status = 'abandoned', ended_reason = 'cancelled', finished_at = now(), expires_at = now() + interval '48 hours', deadline_at = null where mode = 'async' and recruiting and status = 'drawing'");
+  await db.exec('alter table impro_games enable trigger impro_games_guard');
+};
+const fresh = async () => { await closeOpen(); await clearFor(NAMES); };
+const openGames = async () => raw("select id, total_cases, max_players, draw_seconds from impro_games where mode = 'async' and visibility = 'open' and recruiting and status = 'drawing'");
+// Positionne l'échéance ou l'ancienneté d'une partie (le garde-fou normal l'interdit).
+const tweak = async (g, sql, ...params) => {
+  await db.exec('alter table impro_games disable trigger impro_games_guard');
+  await db.query(`update impro_games set ${sql} where id = $1`, [g.id, ...params]);
+  await db.exec('alter table impro_games enable trigger impro_games_guard');
+};
+const secondsLeft = async (g) => Number((await raw('select extract(epoch from deadline_at - now()) s from impro_games where id = $1', [g.id]))[0].s);
 
-await check('matchmaking: premier joueur crée un salon ouvert, le suivant le rejoint, la relance ne duplique rien, le dernier lance la partie', async () => {
-  await clearFor(NAMES);
-  await db.query("update impro_games set status = 'abandoned', ended_reason = 'cancelled', finished_at = now(), expires_at = now(), deadline_at = null where mode = 'async' and status = 'lobby'").catch(() => undefined);
+await check('asynchrone immédiat: « Jouer » ouvre tout de suite l\'éditeur, sans salon d\'attente; la relance ne duplique rien', async () => {
+  await fresh();
   const a = await mm('alice');
-  if (a.outcome !== 'created' || a.game.status !== 'lobby' || a.game.visibility !== 'open' || a.game.max_players !== 4 || a.game.total_cases !== 4) throw new Error(JSON.stringify([a.outcome, a.game.status]));
+  const v = a.game;
+  if (a.outcome !== 'created' || v.status !== 'drawing' || v.step !== 'drawing' || v.position !== 1 || v.recruiting !== true) throw new Error(JSON.stringify([a.outcome, v.status, v.recruiting]));
+  if (v.my_action !== 'draw' || v.deadline_at !== null || v.min_players !== 2 || v.max_players !== 4 || v.total_cases !== 4 || v.visibility !== 'open' || !v.theme || v.theme_secret || v.counts.players !== 1) throw new Error(JSON.stringify(v));
   const again = await mm('alice');
-  if (again.outcome !== 'searching' || again.game.id !== a.game.id) throw new Error('relance: nouveau salon');
-  const b = await mm('bob');
-  if (b.outcome !== 'joined' || b.game.id !== a.game.id) throw new Error('bob n\'a pas rejoint le salon de alice');
-  await mm('chloe');
-  const d = await mm('dan');
-  const v = await view('alice', a.game.id);
-  if (d.game.id !== a.game.id || v.status !== 'drawing' || v.position !== 1 || v.counts.players !== 4) throw new Error(`partie pleine non lancée: ${v.status}`);
-  const e = await mm('eve');
-  if (e.outcome !== 'created' || e.game.id === a.game.id) throw new Error('un joueur a été placé dans une partie déjà lancée');
+  if (again.outcome !== 'searching' || again.game.id !== a.game.id || (await openGames()).length !== 1) throw new Error('relance: nouveau salon');
+  await submit('alice', a.game, 1);
+  const after = await view('alice', a.game.id);
+  const s = await secondsLeft(a.game);
+  if (after.status !== 'drawing' || !after.recruiting || after.my_action !== 'wait' || s < 86300 || s > 86400) throw new Error(`fenêtre: ${s}`);
+  // Dessiner encore: une nouvelle partie, jamais la même.
+  const next = await mm('alice');
+  if (next.outcome !== 'created' || next.game.id === a.game.id) throw new Error('« dessiner encore » devait créer une nouvelle partie');
 });
-await check('matchmaking: seules les demandes identiques (cases, joueurs, délai) sont réunies', async () => {
-  await clearFor(NAMES);
-  await db.query("update impro_games set status = 'abandoned', ended_reason = 'cancelled', finished_at = now(), expires_at = now(), deadline_at = null where mode = 'async' and status = 'lobby'");
+await check('recrutement: les suivants rejoignent, dessinent sans rien voir des autres, la table complète lance la révélation', async () => {
+  await fresh();
+  const a = await mm('alice');
+  await submit('alice', a.game, 1);
+  const deadline = (await view('alice', a.game.id)).deadline_at;
+  const b = await mm('bob');
+  if (b.outcome !== 'joined' || b.game.id !== a.game.id) throw new Error('bob n\'a pas rejoint la partie d\'alice');
+  if (b.game.my_action !== 'draw' || b.game.proposals.length !== 0 || b.game.counts.submitted !== 1) throw new Error(`bob voit: ${JSON.stringify(b.game.proposals)}`);
+  await submit('bob', a.game, 1);
+  await mm('chloe'); await submit('chloe', a.game, 1);
+  let v = await view('alice', a.game.id);
+  if (v.status !== 'drawing' || !v.recruiting || v.deadline_at !== deadline) throw new Error(`3/4: ${v.status}, fenêtre modifiée par un nouveau venu`);
+  await expectErr('PHASE_CLOSED', () => vote('alice', a.game, 1, 'bob'));
+  const d = await mm('dan');
+  if (d.game.id !== a.game.id || d.game.counts.players !== 4) throw new Error('dan n\'a pas rejoint');
+  const e = await mm('eve');
+  if (e.outcome !== 'created' || e.game.id === a.game.id) throw new Error('table complète: eve devait créer une autre partie');
+  await submit('dan', a.game, 1);
+  v = await view('alice', a.game.id);
+  if (v.status !== 'voting' || v.recruiting || v.proposals.length !== 4) throw new Error(`table complète et tous ont dessiné: ${v.status}`);
+  await expectErr('GAME_NOT_OPEN', async () => rpc('zoe', 'impro_join', [(await raw('select invite_token t from impro_games where id = $1', [a.game.id]))[0].t]));
+  const names = ['alice', 'bob', 'chloe', 'dan'];
+  for (let i = 0; i < 4; i++) await vote(names[i], a.game, 1, names[(i + 1) % 4]);
+  v = await view('alice', a.game.id);
+  if (v.status !== 'drawing' || v.position !== 2 || v.recruiting || v.cases.length !== 1) throw new Error(`case 2: ${v.status} ${v.position}`);
+  await expectErr('GAME_NOT_OPEN', async () => rpc('eve', 'impro_join', [(await raw('select invite_token t from impro_games where id = $1', [a.game.id]))[0].t]));
+});
+await check('fin de fenêtre avec deux dessins ou plus: révélation et vote avec ceux qui ont dessiné; un inscrit sans dessin vote aussi', async () => {
+  await fresh();
+  const a = await mm('alice'); await mm('bob'); await mm('chloe');
+  await submit('alice', a.game, 1); await submit('bob', a.game, 1);
+  await tweak(a.game, "deadline_at = now() - interval '10 seconds'");
+  await cron();
+  let v = await view('alice', a.game.id);
+  if (v.status !== 'voting' || v.recruiting || v.proposals.length !== 2) throw new Error(`${v.status} ${v.proposals.length}`);
+  const c = await view('chloe', a.game.id);
+  if (c.my_action !== 'vote') throw new Error(`chloe: ${c.my_action}`);
+  await vote('alice', a.game, 1, 'bob'); await vote('bob', a.game, 1, 'alice'); await vote('chloe', a.game, 1, 'alice');
+  v = await view('alice', a.game.id);
+  if (v.status !== 'drawing' || v.position !== 2 || v.cases.length !== 1 || v.cases[0].proposal_id !== await pid(a.game, 1, 'alice')) throw new Error(`${v.status} ${JSON.stringify(v.cases)}`);
+  const late = await mm('dan');
+  if (late.outcome !== 'created' || late.game.id === a.game.id) throw new Error('retardataire placé dans une partie déjà révélée');
+});
+await check('un seul dessin à la fin de la fenêtre: jamais de vote, la partie reste ouverte jusqu\'à un deuxième dessinateur, puis une fenêtre plus courte', async () => {
+  await fresh();
+  const a = await mm('alice');
+  await submit('alice', a.game, 1);
+  await tweak(a.game, "deadline_at = now() - interval '10 seconds'");
+  await cron(); await cron();
+  let v = await view('alice', a.game.id);
+  if (v.status !== 'drawing' || !v.recruiting || v.deadline_at !== null || v.cases.length) throw new Error(`${v.status} ${v.deadline_at}`);
+  if ((await raw('select count(*)::int n from impro_results where game_id = $1', [a.game.id]))[0].n || (await raw('select count(*)::int n from impro_votes where game_id = $1', [a.game.id]))[0].n) throw new Error('résultat ou vote inventé');
+  const b = await mm('bob');
+  if (b.outcome !== 'joined' || b.game.id !== a.game.id || b.game.deadline_at !== null) throw new Error('bob devait rejoindre la partie en attente');
+  await submit('bob', a.game, 1);
+  const s = await secondsLeft(a.game);
+  if (s < 43100 || s > 43200) throw new Error(`fenêtre de reprise: ${s}`);
+  await tweak(a.game, "deadline_at = now() - interval '10 seconds'");
+  await cron();
+  v = await view('alice', a.game.id);
+  if (v.status !== 'voting' || v.proposals.length !== 2 || v.recruiting) throw new Error(`${v.status}`);
+});
+await check('équité: un nouveau venu a au moins la moitié de la durée; une partie trop avancée n\'est pas proposée; un dessin existant est préféré à un salon vide', async () => {
+  await fresh();
+  const a = await mm('alice');
+  await submit('alice', a.game, 1);
+  await tweak(a.game, "deadline_at = now() + interval '5 hours'");
+  const b = await mm('bob');
+  if (b.outcome !== 'created' || b.game.id === a.game.id) throw new Error('partie trop avancée proposée');
+  await tweak(a.game, "deadline_at = now() + interval '13 hours'");
+  const c = await mm('chloe');
+  if (c.outcome !== 'joined' || c.game.id !== a.game.id) throw new Error('partie avec dessin non préférée au salon vide');
+  const t = (await raw('select invite_token t from impro_games where id = $1', [a.game.id]))[0].t;
+  await tweak(a.game, "deadline_at = now() + interval '11 hours'");
+  await expectErr('GAME_NOT_OPEN', () => rpc('dan', 'impro_join', [t]));
+  if ((await rpc('dan', 'impro_peek_invite', [t])).joinable !== false) throw new Error('aperçu: encore joignable');
+  await tweak(a.game, "deadline_at = now() + interval '13 hours'");
+  if ((await rpc('dan', 'impro_peek_invite', [t])).joinable !== true) throw new Error('aperçu: non joignable');
+  if ((await rpc('dan', 'impro_join', [t])).outcome !== 'joined') throw new Error('lien d\'invitation d\'une partie en recrutement');
+});
+await check('salon vide: plus proposé après 24 h, abandonné après 48 h par la tâche planifiée; changer d\'options supprime son propre salon vide', async () => {
+  await fresh();
+  const a = await mm('alice');
+  await tweak(a.game, "created_at = now() - interval '25 hours'");
+  const b = await mm('bob');
+  if (b.outcome !== 'created' || b.game.id === a.game.id) throw new Error('salon vide trop ancien proposé');
+  await tweak(a.game, "created_at = now() - interval '49 hours'");
+  await cron();
+  const v = await view('alice', a.game.id);
+  if (v.status !== 'abandoned' || v.ended_reason !== 'inactive' || v.cases.length) throw new Error(`${v.status} ${v.ended_reason}`);
+  await closeOpen();
+  const a2 = await mm('alice');
+  if (a2.outcome !== 'created' || a2.game.id === a.game.id) throw new Error('nouvelle recherche impossible après abandon');
+  const a3 = await mm('alice', 8, 4, 24);
+  if (a3.outcome !== 'created' || (await raw('select 1 from impro_games where id = $1', [a2.game.id])).length) throw new Error('ancien salon vide non supprimé');
+  await mm('bob', 8, 4, 24);
+  const a4 = await mm('alice', 4, 4, 12);
+  if ((await view('alice', a3.game.id)).status !== 'drawing' || a4.game.id === a3.game.id) throw new Error('un salon qui accueille déjà quelqu\'un ne doit pas être refermé');
+});
+await check('recrutement: seules les demandes identiques (cases, joueurs, délai) sont réunies; parties privées jamais proposées', async () => {
+  await fresh();
+  const priv = await create('fay', 'async', { max: 4, keep: true });
   const ids = new Set();
   for (const [u, cfg] of [['alice', [4, 4, 24]], ['bob', [8, 4, 24]], ['chloe', [4, 3, 24]], ['dan', [4, 4, 12]]]) ids.add((await mm(u, ...cfg)).game.id);
-  if (ids.size !== 4 || (await openLobbies()).length !== 4) throw new Error('configurations mélangées');
+  if (ids.size !== 4 || ids.has(priv.id) || (await openGames()).length !== 4) throw new Error('configurations mélangées');
   const same = await mm('eve', 8, 4, 24);
   if (same.outcome !== 'joined' || same.game.total_cases !== 8) throw new Error('demande identique non réunie');
-  for (const bad of [[1, 4, 24], [4, 2, 24], [4, 11, 24], [4, 4, 5], [17, 4, 24]]) await expectErr('INVALID_CONFIG', () => mm('fay', ...bad));
+  for (const bad of [[1, 4, 24], [4, 2, 24], [4, 11, 24], [4, 4, 5], [17, 4, 24]]) await expectErr('INVALID_CONFIG', () => mm('zoe', ...bad));
 });
-await check('matchmaking: une partie privée ou déjà expirée n\'est jamais proposée', async () => {
-  await clearFor(NAMES);
-  await db.query("update impro_games set status = 'abandoned', ended_reason = 'cancelled', finished_at = now(), expires_at = now(), deadline_at = null where mode = 'async' and status = 'lobby'");
-  const priv = await create('fay', 'async', { max: 4, keep: true });
-  const m = await mm('zoe');
-  if (m.outcome !== 'created' || m.game.id === priv.id) throw new Error('partie privée rejointe par la recherche');
-  await backdate({ id: m.game.id }, { deadline: true });
-  const late = await mm('dan');
-  if (late.game.id === m.game.id || late.outcome !== 'created') throw new Error('salon expiré proposé');
-  await db.query('select impro_advance_due()');
-  if ((await view('zoe', m.game.id)).status !== 'abandoned') throw new Error('salon expiré non clos par la tâche planifiée');
-});
-await check('matchmaking: le créateur d\'un salon ouvert peut l\'annuler, un joueur peut le quitter; la place est rendue', async () => {
-  await clearFor(NAMES);
-  await db.query("update impro_games set status = 'abandoned', ended_reason = 'cancelled', finished_at = now(), expires_at = now(), deadline_at = null where mode = 'async' and status = 'lobby'");
+await check('recrutement: annulation tant que la partie est vide, quitter rend la place; recruiting ne peut plus être activé', async () => {
+  await fresh();
   const a = await mm('alice');
-  await mm('bob');
-  await rpc('bob', 'impro_leave', [a.game.id]);
-  if ((await view('alice', a.game.id)).counts.players !== 1) throw new Error('place non rendue');
   const c = await rpc('alice', 'impro_cancel', [a.game.id]);
   if (c.game.status !== 'abandoned') throw new Error(c.game.status);
-  if ((await mm('chloe')).game.id === a.game.id) throw new Error('salon annulé proposé');
+  const b = await mm('alice');
+  await mm('bob');
+  await expectErr('ILLEGAL_PHASE', () => rpc('alice', 'impro_cancel', [b.game.id]));
+  await rpc('bob', 'impro_leave', [b.game.id]);
+  const v = await view('alice', b.game.id);
+  if (v.counts.players !== 1 || v.status !== 'drawing') throw new Error('place non rendue');
+  const priv = await create('fay', 'async', { keep: true });
+  await expectErr('IMMUTABLE_CONFIG', () => db.query('update impro_games set recruiting = true where id = $1', [priv.id]));
+});
+await check('parties privées inchangées: lobby, minimum 3 joueurs, lancement à l\'échéance, jamais en recrutement', async () => {
+  await fresh();
+  const g = await lobby('async', 'alice', ['bob', 'chloe']);
+  const v = await view('alice', g.id);
+  if (v.recruiting || v.status !== 'drawing') throw new Error(`${v.status} ${v.recruiting}`);
+  const p = await create('fay', 'async', { max: 4, keep: true });
+  await rpc('zoe', 'impro_join', [p.token]);
+  const pv = await view('fay', p.id);
+  if (pv.status !== 'lobby' || pv.recruiting || pv.min_players !== 3) throw new Error(`${pv.status}`);
+  const m = await mm('dan');
+  if (m.game.id === p.id) throw new Error('partie privée proposée');
 });
 await check('parties simultanées: plusieurs parties à la fois, chacune indépendante, jusqu\'à la limite (6)', async () => {
   await clearFor(NAMES);
@@ -861,6 +978,22 @@ await check('notifications: jamais pour une partie live, ni pour un joueur sans 
   if ((await raw('select count(*)::int n from notifications'))[0].n) throw new Error('notification pour une partie live');
   const g = await lobby('async', 'dan', ['eve', 'fay']);
   if ((await raw("select count(*)::int n from notifications where user_id in ($1, $2, $3)", [users.dan, users.eve, users.fay]))[0].n) throw new Error('notification sans abonnement');
+});
+await check('notifications (recrutement): rien tant que personne n\'est prévenu utilement; vote ouvert signalé à tous par la tâche planifiée, jamais à celui qui publie en dernier', async () => {
+  await fresh();
+  await db.query('delete from notifications');
+  const kinds = async (g) => (await raw("select case k.user_id when $1 then 'alice' when $2 then 'bob' else 'chloe' end n, k.kind from notifications k where k.group_key like $3 order by 1, 2", [users.alice, users.bob, `impro:${g.id}:%`])).map((r) => `${r.n}:${r.kind}`).join();
+  const a = await mm('alice'); await mm('bob'); await mm('chloe');
+  for (const n of ['alice', 'bob']) await submit(n, a.game, 1);
+  if (await kinds(a.game) !== '') throw new Error(`notification prématurée: ${await kinds(a.game)}`);
+  await tweak(a.game, "deadline_at = now() - interval '10 seconds'");
+  await cron();
+  if (await kinds(a.game) !== 'alice:impro_vote,bob:impro_vote,chloe:impro_vote') throw new Error(`fin de fenêtre: ${await kinds(a.game)}`);
+  await closeOpen(); await clearFor(NAMES);
+  await db.query('delete from notifications');
+  const b = await mm('alice', 4, 3, 24); await mm('bob', 4, 3, 24); await mm('chloe', 4, 3, 24);
+  for (const n of ['alice', 'bob', 'chloe']) await submit(n, b.game, 1);
+  if (await kinds(b.game) !== 'alice:impro_vote,bob:impro_vote') throw new Error(`table complète: ${await kinds(b.game)}`);
 });
 await check('asynchrone complet: retour des joueurs après plusieurs échéances, absent écarté, fin automatique sans animateur', async () => {
   await clearFor(NAMES);

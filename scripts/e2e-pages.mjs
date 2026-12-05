@@ -24,7 +24,7 @@ const check = (ok, text) => out.push(`${ok ? 'PASS' : 'FAIL'} ${text}`);
 const T = { timeout: 15000 };
 
 await p.goto(`${BASE}#/`);
-await p.getByRole('button', { name: 'Trouver une partie' }).waitFor(T);
+await p.getByRole('button', { name: 'Jouer en asynchrone' }).waitFor(T);
 check(true, 'accueil Cases Impro sous /caseludiaue/ (build de production)');
 check((await p.title()) === 'Cases Impro', `titre de la page: ${await p.title()}`);
 

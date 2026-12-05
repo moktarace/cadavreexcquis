@@ -4,7 +4,7 @@ vi.mock('../backend/client', () => ({ supabase: null }));
 
 const { pollDelay } = await import('./useGame');
 const { fmtSeconds, tokenFromInput } = await import('./forms');
-const { bucketOf, groupGames, listSecondsLeft } = await import('./steps');
+const { bucketOf, groupGames, groupByKind, kindOf, listSecondsLeft, recruitingStatus, followUpText } = await import('./steps');
 
 describe('rythme de lecture', () => {
   const base = { mode: 'live' as const, status: 'drawing' as const, hidden: false, failures: 0 };
@@ -54,7 +54,7 @@ describe('durées affichées', () => {
 
 describe('mes parties (asynchrone, plusieurs à la fois)', () => {
   const g = (id: string, over: Record<string, unknown> = {}) =>
-    ({ id, mode: 'async', status: 'drawing', step: 'drawing', theme: 't', position: 1, total_cases: 4, is_host: false, my_action: 'wait', deadline_at: null, server_now: '2026-01-01T10:00:00Z', expires_at: null, players: 4, max_players: 4, invite_token: 'x', created_at: '2026-01-01T09:00:00Z', ...over }) as never;
+    ({ id, mode: 'async', status: 'drawing', step: 'drawing', theme: 't', position: 1, total_cases: 4, is_host: false, my_action: 'wait', deadline_at: null, server_now: '2026-01-01T10:00:00Z', expires_at: null, players: 4, max_players: 4, invite_token: 'x', created_at: '2026-01-01T09:00:00Z', recruiting: false, ...over }) as never;
 
   it('range chaque partie selon ce que le joueur a à faire', () => {
     expect(bucketOf(g('a', { my_action: 'draw' }))).toBe('mine');
@@ -81,5 +81,39 @@ describe('mes parties (asynchrone, plusieurs à la fois)', () => {
     expect(listSecondsLeft(list[1]!)).toBe(5400);
     expect(listSecondsLeft(g('z', { deadline_at: '2025-12-31T00:00:00Z' }))).toBe(0);
     expect(listSecondsLeft(g('y'))).toBeNull();
+  });
+
+  it('distingue ce qui est à faire de ce qu\u2019on attend (recherche de dessinateurs, dessins, votes, joueurs)', () => {
+    expect(kindOf(g('a', { my_action: 'draw', recruiting: true }))).toBe('draw');
+    expect(kindOf(g('b', { my_action: 'vote' }))).toBe('vote');
+    expect(kindOf(g('c', { recruiting: true }))).toBe('recruiting');
+    expect(kindOf(g('d'))).toBe('drawings');
+    expect(kindOf(g('e', { status: 'voting', step: 'voting' }))).toBe('votes');
+    expect(kindOf(g('f', { status: 'lobby', step: 'lobby' }))).toBe('lobby');
+    expect(kindOf(g('h', { mode: 'live', is_host: true, my_action: 'watch' }))).toBe('host');
+    expect(kindOf(g('i', { status: 'finished', my_action: 'done', recruiting: true }))).toBe('done');
+    const grouped = groupByKind([g('r', { recruiting: true }), g('v', { status: 'voting', step: 'voting' }), g('d', { my_action: 'draw' })]);
+    expect(grouped.draw.map((x) => x.id)).toEqual(['d']);
+    expect(grouped.recruiting.map((x) => x.id)).toEqual(['r']);
+    expect(grouped.votes.map((x) => x.id)).toEqual(['v']);
+  });
+});
+
+describe('après la publication dans une partie en recrutement', () => {
+  const v = (players: number, submitted: number, deadline: string | null = '2026-01-02T10:00:00Z') => ({ counts: { players, submitted, voted: 0, proposals: submitted }, max_players: 4, deadline_at: deadline });
+
+  it('dit les faits, sans promettre de vote avec un seul dessin', () => {
+    expect(recruitingStatus(v(1, 1, null))).toContain('au moins deux dessins');
+    expect(recruitingStatus(v(1, 1))).toContain('1/4 dessinateurs, 1 dessin envoyé');
+    expect(recruitingStatus(v(3, 2))).toContain('D’autres peuvent encore rejoindre');
+    expect(recruitingStatus(v(3, 2))).not.toContain('au moins deux dessins');
+    expect(recruitingStatus(v(4, 3))).toContain('La table est complète (4/4)');
+  });
+
+  it('ne promet une alerte que si les notifications sont actives', () => {
+    expect(followUpText('on')).toContain('Tu seras prévenu');
+    expect(followUpText('off')).toContain('Active les notifications');
+    expect(followUpText('unavailable')).not.toContain('Tu seras prévenu');
+    expect(followUpText(null)).not.toContain('Tu seras prévenu');
   });
 });

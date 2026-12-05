@@ -88,6 +88,20 @@ export function phaseSummary(v: Pick<ImproView, 'step' | 'position' | 'total_cas
   return v.position > 0 && v.step !== 'finished' && v.step !== 'abandoned' && v.step !== 'expired' ? `Case ${v.position}/${v.total_cases} · ${base}` : base;
 }
 
+/** Rangement fin de « Mes parties »: ce que j'ai à faire d'abord, puis ce que j'attends, puis le passé. */
+export type GameKind = 'draw' | 'vote' | 'host' | 'recruiting' | 'drawings' | 'votes' | 'lobby' | 'done';
+export const KIND_ORDER: readonly GameKind[] = ['draw', 'vote', 'host', 'recruiting', 'drawings', 'votes', 'lobby', 'done'];
+export const KIND_TITLES: Record<GameKind, string> = {
+  draw: 'À dessiner',
+  vote: 'À voter',
+  host: 'À animer',
+  recruiting: 'En recherche de dessinateurs',
+  drawings: 'En attente des dessins',
+  votes: 'En attente des votes',
+  lobby: 'En attente de joueurs',
+  done: 'Terminées',
+};
+
 export type GameBucket = 'mine' | 'waiting' | 'done';
 
 export const BUCKET_TITLES: Record<GameBucket, string> = { mine: 'À toi de jouer', waiting: 'En attente des autres', done: 'Terminées' };
@@ -99,6 +113,47 @@ export function bucketOf(g: Pick<ImproSummary, 'status' | 'my_action' | 'is_host
   if (finishedStatus(g)) return 'done';
   if (g.my_action === 'draw' || g.my_action === 'vote' || (g.is_host && g.mode === 'live')) return 'mine';
   return 'waiting';
+}
+
+/** Où ranger une partie dans « Mes parties » (une partie en recrutement dont j'ai publié mon dessin est « en recherche de dessinateurs »). */
+export function kindOf(g: Pick<ImproSummary, 'status' | 'my_action' | 'is_host' | 'mode' | 'recruiting'>): GameKind {
+  if (finishedStatus(g)) return 'done';
+  if (g.my_action === 'draw') return 'draw';
+  if (g.my_action === 'vote') return 'vote';
+  if (g.is_host && g.mode === 'live') return 'host';
+  if (g.status === 'lobby') return 'lobby';
+  if (g.recruiting && g.status === 'drawing') return 'recruiting';
+  return g.status === 'voting' ? 'votes' : 'drawings';
+}
+
+/** Parties rangées par type, chaque type par urgence (comme `groupGames`). */
+export function groupByKind(list: readonly ImproSummary[]): Record<GameKind, ImproSummary[]> {
+  const out = Object.fromEntries(KIND_ORDER.map((k) => [k, [] as ImproSummary[]])) as Record<GameKind, ImproSummary[]>;
+  for (const g of list) out[kindOf(g)].push(g);
+  const soon = (a: ImproSummary, b: ImproSummary) => (listSecondsLeft(a) ?? Infinity) - (listSecondsLeft(b) ?? Infinity) || b.created_at.localeCompare(a.created_at);
+  for (const k of KIND_ORDER) out[k].sort(k === 'done' ? (a, b) => b.created_at.localeCompare(a.created_at) : soon);
+  return out;
+}
+
+/**
+ * Après la publication de son dessin dans une partie en recrutement: où en est la recherche d'autres dessinateurs, dit avec les faits
+ * (nombre de dessins, présence ou non d'une échéance) et jamais d'engagement que le serveur ne tient pas.
+ */
+export function recruitingStatus(v: Pick<ImproView, 'counts' | 'max_players' | 'deadline_at'>): string {
+  const { players, submitted } = v.counts;
+  const drawings = `${submitted} dessin${submitted > 1 ? 's' : ''} envoyé${submitted > 1 ? 's' : ''}`;
+  const need = submitted < 2 ? ' Il faut au moins deux dessins pour passer au vote: sinon la partie reste ouverte aux nouveaux dessinateurs.' : '';
+  if (players >= v.max_players) return `La table est complète (${players}/${v.max_players}): ${drawings}.${need}`;
+  return `${players}/${v.max_players} dessinateurs, ${drawings}.${v.deadline_at ? ' D’autres peuvent encore rejoindre avant la fin du délai.' : ''}${need}`;
+}
+
+export type NotifState = 'on' | 'off' | 'unavailable' | null;
+
+/** Dernière phrase de l'écran « proposition envoyée »: on ne promet une alerte que si les notifications sont réellement actives. */
+export function followUpText(notif: NotifState): string {
+  if (notif === 'on') return 'Tu seras prévenu quand la partie avancera.';
+  if (notif === 'off') return 'Active les notifications dans les réglages pour être prévenu quand la partie avancera, ou reviens dans « Mes parties ».';
+  return 'Reviens dans « Mes parties » pour suivre la partie.';
 }
 
 /** Secondes restantes avant l'échéance au moment de la lecture (horloge du serveur), ou null. */

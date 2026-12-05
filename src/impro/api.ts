@@ -6,7 +6,7 @@ import { improPath, type ConfigPatch, type CreateInput, type ImproInvite, type I
 export const MESSAGES: Record<string, string> = {
   NOT_AUTHENTICATED: 'Session expirée. Recharge la page.',
   GAME_NOT_FOUND: 'Cette partie est introuvable : elle a peut-être été supprimée, ou son lien date d’avant la remise à zéro de Cases Impro.',
-  GAME_NOT_OPEN: 'Cette partie n’accepte plus de nouveaux joueurs.',
+  GAME_NOT_OPEN: 'Cette partie n’accepte plus de nouveaux joueurs. Tu peux en lancer une autre avec « Jouer en asynchrone ».',
   GAME_FULL: 'Cette partie est complète.',
   ASYNC_LIMIT: 'Tu as déjà trop de parties en cours (6 au plus): termine ou quitte l’une d’elles.',
   INVITE_NOT_FOUND: 'Invitation introuvable. Si ce lien date d’avant la remise à zéro de Cases Impro, il n’est plus valable : demande un nouveau lien à la personne qui t’a invité.',
@@ -66,8 +66,12 @@ export const pollGame = (id: string, rev: number | null, display = false) => rpc
 export const hostTimer = (id: string, action: 'pause' | 'resume' | 'add', seconds: number | null = null) =>
   rpc<ImproResult>('impro_host_timer', { p_game: id, p_action: action, p_seconds: seconds });
 export const displayJoin = (token: string) => rpc<ImproView>('impro_display_join', { p_token: token });
-/** Recherche d'une partie publique: rejoint un salon ouvert de même configuration, sinon en crée un. */
-export const matchmake = (totalCases: number, maxPlayers: number, hours: number) => rpc<ImproResult>('impro_matchmake', { p_total: totalCases, p_max: maxPlayers, p_hours: hours });
+/**
+ * « Jouer en asynchrone »: le serveur rejoint ou crée une partie publique en recrutement, tirage du thème compris; le joueur dessine
+ * aussitôt. Sans options (nulles), les valeurs par défaut du serveur s'appliquent.
+ */
+export const matchmake = (opts: { totalCases?: number; maxPlayers?: number; hours?: number } = {}) =>
+  rpc<ImproResult>('impro_matchmake', { p_total: opts.totalCases ?? null, p_max: opts.maxPlayers ?? null, p_hours: opts.hours ?? null });
 export const peekInvite = (token: string) => rpc<ImproInvite>('impro_peek_invite', { p_token: token });
 
 export const createGame = (c: CreateInput) =>

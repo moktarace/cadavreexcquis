@@ -1,4 +1,4 @@
-// Recette de concurrence réelle de Cases Impro (migrations 0001 à 0006): plusieurs connexions PostgreSQL indépendantes.
+// Recette de concurrence réelle de Cases Impro (migrations 0001 à 0007): plusieurs connexions PostgreSQL indépendantes.
 //
 // À lancer UNIQUEMENT sur une base de TEST jetable où les migrations de supabase/migrations sont appliquées. Ce script ne lit jamais .env.local:
 //   IMPRO_TEST_DB_URL=postgres://... IMPRO_TEST_DB_CONFIRM=oui-cest-une-base-de-test node scripts/check-impro-concurrency.mjs
@@ -99,19 +99,47 @@ try {
     check(errors(steps).every((m) => /STALE_STEP/.test(m)), `#${i} erreur de régie inattendue: ${errors(steps).find((m) => !/STALE_STEP/.test(m))}`);
     check((await rpc(l.host, 'impro_get_game', [l.id])).status === 'reveal', `#${i} la régie a sauté une étape`);
 
-    // 4b. Matchmaking simultané: huit joueurs cherchent en même temps une partie à 4 → exactement deux parties lancées, aucun salon orphelin.
-    if (i === 0) {
+    // 4b. Recherche simultanée (jeu asynchrone immédiat): neuf joueurs cherchent en même temps une partie à 4 → exactement trois parties en
+    // recrutement (4 + 4 + 1), personne dans deux parties, aucune partie dépassant ses places, aucune partie vide laissée de côté.
+    {
       const crowd = [];
-      for (let k = 0; k < 8; k++) crowd.push(await newUser());
-      await pool.query("update impro_games set status = 'abandoned', ended_reason = 'cancelled', finished_at = now(), expires_at = now(), deadline_at = null where mode = 'async' and visibility = 'open' and status = 'lobby'");
-      const found = await settled(crowd.map((u) => rpc(u, 'impro_matchmake', [4, 4, 24])));
-      check(errors(found).length === 0, `matchmaking simultané: ${errors(found)[0]}`);
-      const ids = new Set(found.filter((r) => r.status === 'fulfilled').map((r) => r.value.game.id));
-      const rows = (await pool.query("select status, count(*)::int n from impro_games where id = any($1::uuid[]) group by status", [[...ids]])).rows;
-      const by = Object.fromEntries(rows.map((r) => [r.status, r.n]));
-      check(ids.size === 2 && by.drawing === 2, `matchmaking: ${ids.size} parties, ${JSON.stringify(by)} (attendu 2 lancées)`);
-      const open = (await pool.query("select count(*)::int n from impro_games where mode = 'async' and visibility = 'open' and status = 'lobby' and id = any($1::uuid[])", [[...ids]])).rows[0].n;
-      check(open === 0, `${open} salon(s) orphelin(s)`);
+      for (let k = 0; k < 9; k++) crowd.push(await newUser());
+      await pool.query("update impro_games set status = 'abandoned', ended_reason = 'cancelled', finished_at = now(), expires_at = now(), deadline_at = null where mode = 'async' and recruiting and status = 'drawing'");
+      const found = await settled(crowd.map((u) => rpc(u, 'impro_matchmake', [null, null, null])));
+      check(errors(found).length === 0, `#${i} recherche simultanée: ${errors(found)[0]}`);
+      const ok = found.filter((r) => r.status === 'fulfilled').map((r) => r.value);
+      const ids = [...new Set(ok.map((r) => r.game.id))];
+      const sizes = (await pool.query("select g.id, count(*)::int n from impro_games g join impro_players p on p.game_id = g.id and p.status = 'active' where g.id = any($1::uuid[]) group by g.id", [ids])).rows.map((r) => r.n).sort();
+      check(ids.length === 3 && sizes.join() === '1,4,4', `#${i} recherche: ${ids.length} parties, tailles ${sizes}`);
+      check(ok.every((r) => r.game.status === 'drawing' && r.game.recruiting && r.game.my_action === 'draw'), `#${i} un chercheur n'a pas pu dessiner immédiatement`);
+      check((await count('select count(*)::int n from (select user_id from impro_players where game_id = any($1::uuid[]) group by user_id having count(*) > 1) x', [ids])) === 0, `#${i} un joueur dans deux parties`);
+      // 4c. Publications simultanées de la table complète: une seule transition vers le vote, aucune proposition perdue.
+      const full = ids.find((id) => ok.filter((r) => r.game.id === id).length === 4);
+      const fg = { id: full, players: ok.filter((r) => r.game.id === full).map((r) => crowd[found.findIndex((f) => f.value === r)]) };
+      const pubs = await settled(fg.players.map((u) => submit(u, fg, 1)));
+      check(errors(pubs).length === 0, `#${i} publications simultanées: ${errors(pubs)[0]}`);
+      const fv = await rpc(fg.players[0], 'impro_get_game', [full]);
+      check(fv.status === 'voting' && !fv.recruiting && fv.counts.proposals === 4, `#${i} table complète: ${fv.status} / ${fv.counts.proposals}`);
+      // 4d. Fin de fenêtre exécutée par plusieurs tâches planifiées à la fois sur la partie à un seul joueur: aucune transition, aucun vote.
+      const solo = ids.find((id) => ok.filter((r) => r.game.id === id).length === 1);
+      const su = crowd[found.findIndex((f) => f.value.game.id === solo)];
+      await submit(su, { id: solo }, 1);
+      await pool.query('alter table impro_games disable trigger impro_games_guard');
+      await pool.query("update impro_games set deadline_at = now() - interval '1 second' where id = $1", [solo]);
+      await pool.query('alter table impro_games enable trigger impro_games_guard');
+      const adv = await settled([pool.query('select impro_advance_due()'), pool.query('select impro_advance_due()'), pool.query('select impro_advance_due()')]);
+      check(errors(adv).length === 0, `#${i} fin de fenêtre concurrente: ${errors(adv)[0]}`);
+      const sv = await rpc(su, 'impro_get_game', [solo]);
+      check(sv.status === 'drawing' && sv.recruiting && sv.deadline_at === null && sv.counts.submitted === 1, `#${i} un seul dessin: ${sv.status} ${sv.deadline_at}`);
+      check((await count('select count(*)::int n from impro_results where game_id = $1', [solo])) === 0, `#${i} résultat inventé avec un seul dessin`);
+      // 4e. Deux joueurs rejoignent en même temps la partie en attente: les deux y sont, un seul démarre la fenêtre de reprise.
+      const late = [await newUser(), await newUser()];
+      const joined = await settled(late.map((u) => rpc(u, 'impro_matchmake', [null, null, null])));
+      check(errors(joined).length === 0 && joined.every((r) => r.value.game.id === solo), `#${i} arrivées simultanées: ${errors(joined)[0] ?? 'autre partie'}`);
+      const both = await settled(late.map((u) => submit(u, { id: solo }, 1)));
+      check(errors(both).length === 0, `#${i} publications de reprise: ${errors(both)[0]}`);
+      const rv = await rpc(su, 'impro_get_game', [solo]);
+      check(rv.counts.submitted === 3 && rv.status === 'drawing' && rv.deadline_at !== null, `#${i} reprise: ${rv.counts.submitted} ${rv.status}`);
     }
 
     // 5. Nettoyage concurrent: plusieurs purges simultanées d'une partie expirée ne la traitent qu'une fois (fichiers en file une seule fois).
@@ -135,4 +163,4 @@ if (failures.length) {
   console.log(`ÉCHEC (${failures.length}):\n- ${failures.join('\n- ')}`);
   process.exit(1);
 }
-console.log(`OK: ${ROUNDS} rondes (envois, votes, échéances, clics de régie simultanés) sans double transition.`);
+console.log(`OK: ${ROUNDS} rondes (envois, votes, échéances, clics de régie, recherches de partie simultanés) sans double transition.`);

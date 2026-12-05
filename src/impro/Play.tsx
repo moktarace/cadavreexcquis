@@ -12,7 +12,7 @@ import { useGames } from './useGames';
 /**
  * Accueil de Cases Impro. Une application, un jeu, deux façons d'y jouer: chacun à son rythme (asynchrone) ou tous
  * ensemble, animé par l'un d'entre nous, sur Discord ou devant un écran (live). Les actions rapides viennent d'abord:
- * ce qui m'attend, puis trouver une partie, créer une partie privée, ouvrir une salle live, rejoindre des amis.
+ * ce qui m'attend, puis jouer tout de suite en asynchrone, créer une partie privée, ouvrir une salle live, rejoindre des amis.
  */
 export function PlayScreen() {
   const [rules, setRules] = useState<ImproRules | null>(null);
@@ -22,6 +22,7 @@ export function PlayScreen() {
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [asyncBusy, setAsyncBusy] = useState<'find' | 'private' | null>(null);
+  const [advanced, setAdvanced] = useState(false);
   const [link, setLink] = useState('');
   const [error, setError] = useState<string | null>(null);
 
@@ -41,13 +42,15 @@ export function PlayScreen() {
       setBusy(false);
     }
   };
+  // « Jouer en asynchrone » n'a pas besoin de réglages: le serveur choisit la partie, le thème et les durées par défaut.
+  // Les options avancées ne sont envoyées que si le joueur les a ouvertes.
   const startAsync = async (kind: 'find' | 'private') => {
     if (!asyncCfg) return;
     setAsyncBusy(kind);
     setError(null);
     try {
       const r: ImproResult = kind === 'find'
-        ? await matchmake(asyncCfg.totalCases, asyncCfg.maxPlayers, asyncCfg.hours)
+        ? await matchmake(advanced ? { totalCases: asyncCfg.totalCases, maxPlayers: asyncCfg.maxPlayers, hours: asyncCfg.hours } : {})
         : await createGame({ mode: 'async', visibility: 'invite', totalCases: asyncCfg.totalCases, maxPlayers: asyncCfg.maxPlayers, drawSeconds: asyncCfg.hours * 3600, voteSeconds: asyncCfg.hours * 3600 });
       go({ name: 'game', id: r.game.id });
     } catch (e) {
@@ -75,11 +78,21 @@ export function PlayScreen() {
       )}
 
       <ToyCard tone="plain" title="Asynchrone : à ton rythme" icon="clock">
-        <p className="plain-text">Chaque tour dure 12 à 48 h : dessine quand tu as un moment, ferme l’application, reviens plus tard. On te prévient quand c’est à toi.</p>
-        {rules && asyncCfg && <AsyncOptions rules={rules} value={asyncCfg} onChange={setAsyncCfg} disabled={!!asyncBusy} />}
+        <p className="plain-text">Appuie, dessine : le jeu s’occupe de trouver les autres dessinateurs. Ferme l’application quand tu veux, on te prévient quand la partie avance.</p>
         <div className="row-buttons">
-          <ToyButton variant="primary" icon="play" disabled={!asyncCfg || !!asyncBusy} onClick={() => void startAsync('find')}>{asyncBusy === 'find' ? 'Recherche…' : 'Trouver une partie'}</ToyButton>
-          <ToyButton variant="soft" icon="share" disabled={!asyncCfg || !!asyncBusy} onClick={() => void startAsync('private')}>{asyncBusy === 'private' ? 'Création…' : 'Partie privée entre amis'}</ToyButton>
+          <ToyButton variant="primary" size="l" icon="pencil" disabled={!!asyncBusy} onClick={() => void startAsync('find')}>{asyncBusy === 'find' ? 'Ouverture…' : 'Jouer en asynchrone'}</ToyButton>
+        </div>
+        <div className="row-buttons">
+          <ToyButton variant="ghost" size="s" disabled={!!asyncBusy} aria-expanded={advanced} onClick={() => setAdvanced((a) => !a)}>{advanced ? 'Masquer les options avancées' : 'Options avancées'}</ToyButton>
+        </div>
+        {advanced && rules && asyncCfg && (
+          <>
+            <AsyncOptions rules={rules} value={asyncCfg} onChange={setAsyncCfg} disabled={!!asyncBusy} />
+            <p className="hint">Ces réglages valent pour « Jouer en asynchrone » comme pour une partie privée. Seules les parties aux réglages identiques sont réunies.</p>
+          </>
+        )}
+        <div className="row-buttons">
+          <ToyButton variant="soft" size="s" icon="share" disabled={!asyncCfg || !!asyncBusy} onClick={() => void startAsync('private')}>{asyncBusy === 'private' ? 'Création…' : 'Partie privée entre amis'}</ToyButton>
         </div>
       </ToyCard>
 

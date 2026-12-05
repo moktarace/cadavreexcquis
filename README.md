@@ -12,9 +12,10 @@ Application web installable (PWA), React + TypeScript, backend Supabase (Postgre
 
 Écran **Jouer**, carte « Asynchrone ».
 
-- **Trouver une partie** : on rejoint un salon ouvert de même configuration (nombre de cases, de joueurs, délai), sinon on en crée un. Deux joueurs simultanés ne créent jamais deux salons à moitié vides.
-- **Partie privée entre amis** : on envoie le lien d'invitation.
-- Chaque tour dure **12, 24 ou 48 h** (le même pour dessiner et pour voter). On dessine quand on veut, on ferme l'application, on revient plus tard : une notification prévient quand c'est à toi (si tu l'as activée dans Réglages).
+- **Jouer en asynchrone** : un seul bouton, aucun réglage, aucun salon d'attente. Le serveur rejoint ou crée une partie publique « en recrutement » (thème tiré au hasard dans la banque) et l'éditeur s'ouvre aussitôt : quand on a envie de dessiner, on prend son stylet. C'est au jeu de trouver les autres dessinateurs, pas au joueur. Après l'envoi : « Ta proposition est envoyée ! », puis **Dessiner encore** (une autre partie) ou **Mes parties**. Deux joueurs simultanés ne créent jamais deux parties à moitié vides.
+- **Options avancées** (repliées par défaut) : nombre de cases, de dessinateurs, délai ; seules les parties aux réglages identiques sont réunies.
+- **Partie privée entre amis** : on envoie le lien d'invitation (salon d'attente, lancement quand les places sont prises ou à l'échéance avec au moins 3 joueurs).
+- Le délai de dessin (**12, 24 ou 48 h**, 24 h par défaut) ne démarre qu'à la publication du premier dessin ; on peut rejoindre tant qu'il garantit au nouveau venu au moins la moitié de sa durée. À la fin, avec **2 dessins ou plus** : révélation et vote avec ceux qui ont dessiné ; avec **un seul**, jamais de vote : la partie reste ouverte jusqu'à l'arrivée d'un deuxième dessinateur (voir [docs/cases-impro.md](docs/cases-impro.md#jeu-asynchrone-immédiat-migration-0007)). On dessine quand on veut, on ferme l'application, on revient plus tard : une notification prévient quand la partie avance (si elle est activée dans Réglages ; sinon l'écran le dit et renvoie vers **Mes parties**).
 - Le tour avance seul quand tout le monde a joué ou quand le délai est écoulé. Un joueur qui ne joue pas deux tours de suite est écarté et ne bloque plus personne ; moins de deux joueurs actifs, ou sept jours sans activité : la partie est abandonnée.
 - Jusqu'à 6 parties asynchrones en cours par joueur. **Mes parties** classe ce qui t'attend, ce qui attend les autres et les parties terminées.
 
@@ -32,7 +33,7 @@ Image unique de 320 × 240, jamais suréchantillonnée. Stylo (tailles, textures
 
 ## Navigation
 
-Trois entrées : **Jouer** (actions rapides : ce qui t'attend, trouver une partie, partie privée, salle live, rejoindre des amis), **Mes parties**, **Réglages** (pseudonyme, compte, notifications, installation, administration pour les administrateurs).
+Trois entrées : **Jouer** (actions rapides : ce qui t'attend, jouer en asynchrone, partie privée, salle live, rejoindre des amis), **Mes parties**, **Réglages** (pseudonyme, compte, notifications, installation, administration pour les administrateurs).
 
 | Route | Écran |
 | --- | --- |
@@ -69,7 +70,7 @@ Variables (voir `.env.example`) : `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABL
    npm run db:apply -- --seed
    ```
 
-   Six migrations dans `supabase/migrations/` : `0001_core` (profils, administrateurs, limiteur d'appels), `0002_themes` (banque de thèmes), `0003_impro_engine` (moteur), `0004_storage` (bucket privé `impro`, politiques, file de suppression), `0005_notifications`, `0006_lifecycle` (purge, rappels, planification). Elles ne dépendent d'aucun ancien objet. `supabase/seed.sql` charge 212 thèmes (`supabase/themes.json`, régénérable par `npm run db:themes -- --seed`).
+   Sept migrations dans `supabase/migrations/` : `0001_core` (profils, administrateurs, limiteur d'appels), `0002_themes` (banque de thèmes), `0003_impro_engine` (moteur), `0004_storage` (bucket privé `impro`, politiques, file de suppression), `0005_notifications`, `0006_lifecycle` (purge, rappels, planification), `0007_impro_async_instant` (jeu asynchrone immédiat : incrémentale, à appliquer sur une base 0001–0006 existante sans rien perdre). Elles ne dépendent d'aucun ancien objet. `supabase/seed.sql` charge 212 thèmes (`supabase/themes.json`, régénérable par `npm run db:themes -- --seed`).
 3. Notifications et suppressions : voir les deux sections suivantes.
 4. Premier administrateur : ouvrir l'application, copier l'identifiant du compte (Réglages), puis dans l'éditeur SQL `select public.grant_admin('<uuid>');`. Aucun administrateur n'existe dans une base neuve.
 

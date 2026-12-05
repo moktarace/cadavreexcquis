@@ -121,7 +121,9 @@ export async function startFakeSupabase(port = 54321) {
     if (rows.length) await db.query('select complete_storage_deletions($1)', [rows.map((r) => r.id)]);
     return rows.length;
   });
-  return { db, server, log, files, drain, close: () => new Promise((r) => server.close(r)) };
+  // Accès direct des tests à la base: placé dans la même file que les requêtes HTTP, pour ne jamais croiser un changement de rôle en cours.
+  const direct = { query: (...args) => serial(() => db.query(...args)), exec: (...args) => serial(() => db.exec(...args)), as: asUser };
+  return { db: direct, server, log, files, drain, close: () => new Promise((r) => server.close(r)) };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

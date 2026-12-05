@@ -1,4 +1,4 @@
-/** Contrats de Cases Impro: miroir des vues JSON renvoyées par les RPC `impro_*` (supabase/migrations/0019_impro_engine.sql). */
+/** Contrats de Cases Impro: miroir des vues JSON renvoyées par les RPC `impro_*` (supabase/migrations/0003_impro_engine.sql, 0007_impro_async_instant.sql). */
 
 export type ImproMode = 'async' | 'live';
 export type ImproStatus = 'lobby' | 'drawing' | 'reveal' | 'voting' | 'result' | 'finished' | 'abandoned' | 'expired';
@@ -49,6 +49,8 @@ export interface ImproView {
   status: ImproStatus;
   step: ImproStep;
   visibility: 'open' | 'invite';
+  /** Partie asynchrone publique en recrutement: on y dessine tout de suite, d'autres dessinateurs peuvent encore la rejoindre. */
+  recruiting: boolean;
   /** Nul tant que l'animateur tient le thème secret (lobby). */
   theme: string | null;
   theme_secret: boolean;
@@ -116,6 +118,7 @@ export interface ImproSummary {
   max_players: number;
   invite_token: string;
   created_at: string;
+  recruiting: boolean;
 }
 
 export interface ImproInvite {
@@ -135,6 +138,7 @@ export interface ImproRules {
   total_cases: { options: number[]; default: number; min: number; max: number };
   async: { hours_options: number[]; draw_hours: number; vote_hours: number; lobby_hours: number; absent_after_rounds: number; max_active: number };
   live: { draw_seconds: number; vote_seconds: number; draw_min: number; draw_max: number; vote_min: number; vote_max: number; grace_seconds: number };
+  recruit: { resume_ratio: number; join_min_ratio: number; empty_join_hours: number; empty_abandon_hours: number };
   empty_rounds_max: number;
   retention_hours: number;
   reminder_hours: number;

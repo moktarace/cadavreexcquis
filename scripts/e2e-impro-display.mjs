@@ -60,8 +60,7 @@ for (const n of NAMES) {
 }
 const rpc = async (i, fn, args = []) => {
   await db.query('delete from rate_limits');
-  await db.exec(`select set_config('request.jwt.claim.sub', '${users[i]}', false); set role authenticated`);
-  try { return (await db.query(`select public.${fn}(${args.map((_, k) => `$${k + 1}`)}) r`, args)).rows[0].r; } finally { await db.exec('reset role'); }
+  return (await fake.db.as(users[i], `select public.${fn}(${args.map((_, k) => `$${k + 1}`)}) r`, args))[0].r;
 };
 let seed = 0;
 const submit = async (i, gameId, pos) => {

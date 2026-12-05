@@ -6,11 +6,13 @@ import { EditorWorkspace } from '../editor/ui/EditorWorkspace';
 import { PageFrame } from '../ui/Page';
 import { voteEnabled, IMAGE_HINTS, type ImgStatus, type SignedImages } from './images';
 import { ToyButton, ToyCard, ToyDialog } from '../ui';
-import { cancelGame, castVote, leaveGame, startGame, submitProposal, uploadProposal } from './api';
+import { ensureSession } from '../backend/api';
+import { getStatus } from '../push/client';
+import { cancelGame, castVote, leaveGame, matchmake, startGame, submitProposal, uploadProposal } from './api';
 import { ExportPanel } from './ExportPanel';
 import { errorText } from './forms';
 import { PlayerChips, ProposalCard, Strip, Timer, basePath, CopyButton, useImproImages } from './parts';
-import { ACTION_TEXTS, STEP_TITLES, improLink, phaseSummary } from './steps';
+import { ACTION_TEXTS, STEP_TITLES, followUpText, improLink, phaseSummary, recruitingStatus, type NotifState } from './steps';
 import type { ImproView } from './types';
 import { RoundsButton } from './Rounds';
 import { useImproGame } from './useGame';
@@ -66,10 +68,11 @@ export function PlayerScreen({ id }: { id: string }) {
 /** Thème, phase, chronomètre et prochaine action: toujours évidents. */
 function Header({ view, offset }: Ctx) {
   const playing = view.status === 'drawing' || view.status === 'voting';
+  const published = view.recruiting && view.status === 'drawing' && view.my_action === 'wait' && view.is_player;
   return (
     <ToyCard tone="yellow" className="imp-header">
-      <p className="imp-header__step">{STEP_TITLES[view.step]}</p>
-      {playing && view.mode === 'async' && <p className="hint">Fin du tour dans</p>}
+      <p className="imp-header__step">{published ? 'Ton dessin est envoyé' : STEP_TITLES[view.step]}</p>
+      {playing && view.mode === 'async' && view.deadline_at && <p className="hint">{published ? 'Fin du délai de dessin dans' : 'Fin du tour dans'}</p>}
       {playing && <Timer view={view} offset={offset} className="imp-header__timer" />}
       <p className="hint">{playing && (view.my_action === 'wait' || view.my_action === 'watch') ? ACTION_TEXTS[view.my_action] : null}</p>
     </ToyCard>
@@ -141,8 +144,53 @@ function Lobby({ view, offset, apply }: Ctx) {
   );
 }
 
+/** Les notifications sont-elles réellement actives sur cet appareil? On ne promet une alerte que si oui. */
+function useNotifState(): NotifState {
+  const [state, setState] = useState<NotifState>(null);
+  useEffect(() => {
+    let alive = true;
+    ensureSession()
+      .then((me) => getStatus(me.userId))
+      .then((s) => alive && setState(s.subscribed ? 'on' : s.support.ok && s.configured ? 'off' : 'unavailable'), () => alive && setState('unavailable'));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return state;
+}
+
+/** Après la publication dans une partie en recrutement: le jeu cherche les autres dessinateurs, le joueur peut déjà dessiner une autre partie. */
+function Published({ view, images }: Ctx) {
+  const notif = useNotifState();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const mine = view.proposals.find((p) => p.id === view.my_proposal?.id);
+  const again = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      go({ name: 'game', id: (await matchmake()).game.id });
+    } catch (e) {
+      setError(errorText(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <ToyCard tone="green" title="Ta proposition est envoyée !" icon="check">
+      <p className="plain-text">On s’occupe de trouver les autres dessinateurs. {followUpText(notif)}</p>
+      <p className="hint">{recruitingStatus(view)}</p>
+      <div className="row-buttons">
+        <ToyButton variant="primary" icon="pencil" disabled={busy} onClick={() => void again()}>{busy ? 'Recherche…' : 'Dessiner encore'}</ToyButton>
+        <ToyButton variant="soft" icon="home" onClick={home}>Mes parties</ToyButton>
+      </div>
+      {mine && <div className="imp-mine"><ProposalCard p={mine} images={images} state={{ note: 'Ton dessin' }} /></div>}
+      {error && <p className="imp-notice imp-notice--error" role="alert">{error}</p>}
+    </ToyCard>
+  );
+}
+
 /** Dessin envoyé (ou partie suivie): on attend les autres, la BD jusqu'ici reste sous les yeux. */
-function DrawWait({ view, images, onResume }: Ctx & { onResume: () => void }) {
+function DrawWait({ view, images, offset, apply, onResume }: Ctx & { onResume: () => void }) {
   const mine = view.my_proposal && view.my_proposal.position === view.position ? view.proposals.find((p) => p.id === view.my_proposal!.id) : null;
   const last = view.cases.at(-1);
   const lastProposal = last ? view.proposals.find((p) => p.id === last.proposal_id) : null;
@@ -156,6 +204,7 @@ function DrawWait({ view, images, onResume }: Ctx & { onResume: () => void }) {
       setError(errorText(e));
     }
   };
+  if (mine && view.recruiting && view.status === 'drawing') return <Published view={view} images={images} offset={offset} apply={apply} />;
   return (
     <>
       <ToyCard tone={mine ? 'green' : 'plain'} title={mine ? 'Dessin envoyé !' : STEP_TITLES.drawing} icon={mine ? 'check' : 'eye'}>
@@ -344,7 +393,7 @@ function DrawView({ view, offset, images, late, onSent, onLeave }: Ctx & { late:
         <div className="imp-brief">
           <strong className="imp-brief__theme">{view.theme}</strong>
           <span className="imp-brief__case">Case {view.position}/{view.total_cases}</span>
-          {view.mode === 'async' && <span className="imp-brief__case">Fin du tour dans</span>}
+          {view.mode === 'async' && view.deadline_at && <span className="imp-brief__case">Fin du tour dans</span>}
           <Timer view={view} offset={offset} />
           <ToyButton variant="soft" size="s" icon="eye" onClick={() => setPeek(true)}>La BD jusqu’ici</ToyButton>
           {late && (
@@ -353,6 +402,7 @@ function DrawView({ view, offset, images, late, onSent, onLeave }: Ctx & { late:
               <ToyButton variant="soft" size="s" onClick={onLeave}>Voir la suite</ToyButton>
             </p>
           )}
+          {view.recruiting && !view.deadline_at && !notice && !late && <p className="imp-brief__case">Pas de chronomètre: prends ton temps, la partie t’attend.</p>}
           {view.mode === 'async' && !notice && !late && <p className="imp-brief__case">Ton dessin n’est enregistré qu’une fois envoyé: reste sur cette page jusqu’à l’envoi.</p>}
           {notice && <p className="imp-notice" role="status">{notice}</p>}
         </div>

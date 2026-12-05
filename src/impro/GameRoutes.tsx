@@ -22,7 +22,7 @@ export default function GameRoutes({ route }: { route: GameRoute }) {
     <div className="app-shell imp-shell">
       <main>
         {route.name === 'join' && <JoinScreen token={route.token} />}
-        {route.name === 'game' && <PlayerScreen id={route.id} />}
+        {route.name === 'game' && <PlayerScreen key={route.id} id={route.id} />}
         {route.name === 'host' && <HostScreen id={route.id} />}
       </main>
     </div>
