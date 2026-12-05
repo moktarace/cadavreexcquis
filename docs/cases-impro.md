@@ -129,6 +129,23 @@ Les parties privées (lobby), le live, l'éditeur, la suppression à 48 h et les
 
 **Migration** : `0008_impro_coin.sql` est incrémentale (une colonne, fonctions remplacées par `create or replace`, trois fonctions internes) : aucun `DROP`, aucune donnée modifiée, vérifiée par `npm run db:migration-0008`. Elle n'est appliquée à aucun projet Supabase par le dépôt.
 
+## Interface du Multi asynchrone (chantier UI/UX)
+
+Écrans propres au Multi asynchrone, isolés du Live (le chemin des joueurs Live dans `Player.tsx` n'a pas changé) : `src/impro/async/`.
+
+| Fichier | Rôle |
+|---|---|
+| `Screens.tsx` | Écrans d'une partie asynchrone : découverte du verdict au retour (`Discover`), dessin envoyé (`Published`), vote (`Vote`), fin (`Ended`) |
+| `Board.tsx` | Progression de la BD en miniatures, agrandissement (`ImageZoom`, `ZoomableImage`: le bouton d'agrandissement ne vote jamais) |
+| `GameCards.tsx` | Cartes de « Mes parties » ; les miniatures sont lues **à la demande** (carte visible), une lecture de partie par carte, mises en cache 5 min en mémoire |
+| `progress.ts` | Logique pure testée : sections, texte d'état, pastille « nouveau », découverte du verdict, durée avant suppression |
+| `seen.ts` | Repère local `cl.improSeen.v1` : `{ identifiant de partie: nombre de verdicts découverts }`, rien d'autre ; non synchronisé entre appareils |
+| `actions.tsx` | « Rejouer / Dessiner encore » (nouvelle recherche selon les règles actuelles) et repli « Jouer en Solo en attendant » |
+
+Règle de découverte : au retour dans une partie (`my_action` = dessiner ou voter), si `cases.length` dépasse le repère local, le dernier verdict s'affiche d'abord ; l'éditeur ne s'ouvre qu'ensuite, et jamais pendant qu'un dessin est en cours. Les écrans d'attente et de fin marquent les verdicts comme découverts. Le serveur reste la source de vérité de l'état de la partie.
+
+**Limite connue** : `impro_my_games` ne renvoie pas les chemins des dessins ; les miniatures de « Mes parties » passent donc par une lecture de la partie par carte visible (aucune modification SQL n'a été faite pour une amélioration visuelle).
+
 ## API (RPC publiques)
 
 | Domaine | RPC |

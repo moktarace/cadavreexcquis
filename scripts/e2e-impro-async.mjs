@@ -31,12 +31,15 @@ const MOBILE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch
 const contexts = [];
 const newPhone = async () => { const ctx = await browser.newContext(MOBILE); contexts.push(ctx); return { ctx, page: await ctx.newPage() }; };
 const shot = (page, name) => page.screenshot({ path: `${SHOTS}/${name}.png` });
+// STOP=n: s'arrête après n étapes (diagnostic d'une étape précise).
+const stopHere = () => { if (process.env.STOP && results.length >= Number(process.env.STOP)) { for (const r of results) console.log(r); process.exit(0); } };
 const step = async (name, fn) => {
   try { await fn(); results.push(`PASS ${name}`); } catch (e) {
-    results.push(`FAIL ${name}: ${String(e.message).split('\n')[0]}`);
+    results.push(`FAIL ${name}: ${String(e.message).split('\n').slice(0, 3).join(' | ')}`);
     let i = 0;
     for (const c of contexts) for (const pg of c.pages()) await pg.screenshot({ path: `${SHOTS}/echec-${results.length}-${i++}.png` }).catch(() => undefined);
   }
+  stopHere();
 };
 const T = { timeout: 45_000 };
 const seen = (page, text) => page.getByText(text, { exact: false }).first().waitFor(T);
@@ -60,8 +63,9 @@ const sendDrawing = async (page, seed, after = 'Dessin envoyé') => {
 const SENT = 'Ta proposition est envoyée';
 // Le dernier votant voit directement le tour suivant (le résultat est calculé par le serveur): pas d'écran « Vote enregistré ».
 const vote = async (page, last = false) => {
-  await seen(page, 'Touche la proposition');
-  await page.locator('button.imp-card:not(.is-mine):not([disabled])').first().tap(T);
+  await seen(page, 'Quelle case doit survivre');
+  if ((await page.locator('.as-pick.is-mine .as-pick__choose').count()) !== 0) throw new Error('on peut choisir son propre dessin');
+  await page.locator('.as-pick:not(.is-mine) .as-pick__choose:not([disabled])').first().tap(T);
   await page.getByRole('button', { name: /^Voter pour [ABC]$/ }).tap(T);
   if (!last) await seen(page, 'Vote enregistré');
 };
@@ -74,6 +78,22 @@ const nick = async (page, name) => {
   await tap(page, 'Enregistrer');
   await seen(page, 'Pseudonyme enregistré');
   await page.goto(`${BASE}#/`);
+};
+// Tablette (portrait et paysage) et téléphone en paysage: aucun débordement horizontal, une capture par format.
+const SIZES = [['tablette', 820, 1180], ['tablette-paysage', 1180, 820], ['tel-paysage', 844, 390]];
+const tour = async (page, tag) => {
+  const original = page.viewportSize();
+  try {
+    for (const [name, width, height] of SIZES) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(300);
+      const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      if (over > 1) throw new Error(`${tag} ${name}: débordement horizontal (${over}px)`);
+      await shot(page, `${tag}-${name}`);
+    }
+  } finally {
+    await page.setViewportSize(original);
+  }
 };
 const backdate = async () => {
   await fake.db.query('alter table impro_games disable trigger impro_games_guard');
@@ -113,7 +133,8 @@ await step('« Jouer en Multi asynchrone »: le stylet est disponible tout de su
 });
 await step('après l\'envoi: « Ta proposition est envoyée », la recherche continue sans le joueur; « Dessiner encore » ouvre une autre partie', async () => {
   await sendDrawing(u1.page, 0, SENT);
-  await seen(u1.page, 'On s’occupe de trouver les autres dessinateurs');
+  await seen(u1.page, 'Recherche de dessinateurs');
+  await seen(u1.page, '1 dessin sur 3 envoyé');
   await seen(u1.page, 'Fin du délai de dessin dans');
   await seen(u1.page, 'la pièce désigne la case survivante');
   // Les notifications ne sont pas disponibles dans ce faux environnement: on ne promet donc pas d'alerte.
@@ -140,24 +161,35 @@ await step('deux autres joueurs appuient en même temps: ils rejoignent la parti
 await step('tour 1 (3 dessinateurs par défaut): chacun publie à son rythme (un joueur ferme l\'application puis revient); la table complète ouvre les votes sans animateur', async () => {
   await u1.page.close();
   await sendDrawing(u2.page, 1, SENT);
-  await seen(u2.page, 'La table est complète (3/3): 2 dessins envoyés');
+  await seen(u2.page, 'La table est complète');
+  await seen(u2.page, '2 dessins sur 3 envoyés');
   await setCases(3);
-  await sendDrawing(u3.page, 2, 'Touche la proposition');
+  await sendDrawing(u3.page, 2, 'Quelle case doit survivre');
   u1.page = await u1.ctx.newPage();
   await u1.page.goto(gameUrl);
-  await seen(u1.page, 'Touche la proposition');
+  await seen(u1.page, 'Quelle case doit survivre');
   await shot(u1.page, '04-vote-async');
   await vote(u1.page);
   await vote(u2.page);
   await vote(u3.page, true);
 });
 await step('la case survivante est choisie automatiquement et le tour suivant démarre, avec la case retenue sous les yeux', async () => {
-  for (const p of [u1, u2, u3]) await p.page.locator('canvas[aria-label^="Zone de dessin"]').waitFor(T);
+  // Partie existante avec un verdict pas encore découvert: il passe avant l'éditeur, qui ne s'ouvre qu'ensuite.
+  for (const p of [u1, u2, u3]) {
+    await seen(p.page, 'Dessinée par');
+    if (await p.page.locator('canvas[aria-label^="Zone de dessin"]').count()) throw new Error('l\'éditeur s\'est ouvert avant la découverte du verdict');
+  }
+  // Le titre dépend de qui a dessiné la case survivante (hasard des lettres): sienne ou celle d'un autre.
+  await u1.page.getByText(/Découvre la suite|Ta case a survécu/).first().waitFor(T);
+  await shot(u1.page, '05a-decouverte-verdict');
+  await tour(u1.page, '24-decouverte');
   const g = await game();
   if (g.position !== 2 || g.status !== 'drawing') throw new Error(JSON.stringify(g));
+  for (const p of [u1, u2, u3]) await tap(p.page, 'Dessiner la suite');
+  for (const p of [u1, u2, u3]) await p.page.locator('canvas[aria-label^="Zone de dessin"]').waitFor(T);
   const sent = u2.page;
-  await sendDrawing(sent, 4);
-  await seen(sent, 'Case survivante n°1');
+  await sendDrawing(sent, 4, SENT);
+  if ((await sent.locator('.as-board__slot.is-done').count()) !== 1) throw new Error('la case retenue doit apparaître dans la progression');
   await shot(sent, '05-attente-case-survivante');
 });
 const voteNotifs = async () => Number((await fake.db.query("select coalesce(sum(count), 0)::int n from notifications where kind = 'impro_vote'")).rows[0].n);
@@ -172,22 +204,23 @@ await step('deux dessins au bout du délai (le troisième joueur est absent): pi
   if ((await game()).position !== 3) throw new Error('la partie n\'a pas avancé');
   // Zoé avait l'éditeur ouvert: il n'est pas retiré brutalement, elle choisit de voir la suite.
   await tap(u3.page, 'Voir la suite');
-  for (const p of [u1, u2, u3]) await p.page.locator('canvas[aria-label^="Zone de dessin"]').waitFor(T);
+  for (const p of [u1, u2, u3]) await seen(p.page, 'La pièce a parlé !');
 });
 await step('le verdict attend le joueur: « La pièce a parlé ! », la case survivante, et le lancer enregistré se rejoue sans jamais changer', async () => {
-  await sendDrawing(u1.page, 5);
-  await seen(u1.page, 'La pièce a parlé ! Case survivante n°2');
   await seen(u1.page, 'Deux propositions seulement: pas de vote');
   const label = (await fake.db.query("select p.label from impro_results r join impro_proposals p on p.id = r.proposal_id where r.game_id = $1 and r.position = 2", [gameId])).rows[0].label;
   await tap(u1.page, 'Revoir le lancer');
   await seen(u1.page, `Proposition ${label}.`);
   await shot(u1.page, '05b-verdict-piece');
+  for (const p of [u1, u2, u3]) await tap(p.page, 'Dessiner la suite');
+  for (const p of [u1, u2, u3]) await p.page.locator('canvas[aria-label^="Zone de dessin"]').waitFor(T);
+  await sendDrawing(u1.page, 5, SENT);
   // Le dernier tour n'a qu'un dessin: retenu d'office, la BD se termine.
   await backdate();
   await cron();
   // u2 et u3 avaient l'éditeur de la dernière case ouvert: il n'est pas retiré brutalement, ils choisissent de voir la suite.
   for (const p of [u2, u3]) await tap(p.page, 'Voir la suite');
-  for (const p of [u1, u2, u3]) await seen(p.page, 'La BD est terminée');
+  for (const p of [u1, u2, u3]) await seen(p.page, 'Votre BD est née !');
   const v = (await fake.db.query("select status, ended_reason, (select count(*)::int from impro_results r where r.game_id = g.id) n from impro_games g where id = $1", [gameId])).rows[0];
   if (v.status !== 'finished' || v.n !== 3) throw new Error(JSON.stringify(v));
   await shot(u2.page, '06-fin-async');
@@ -199,7 +232,9 @@ await step('notifications: début, votes, nouvelle case, fin — jamais « case 
   if (kinds.includes('impro_survivor') || kinds.includes('impro_started')) throw new Error(`message inutile: ${kinds}`);
 });
 await step('exports et propositions déjà révélées accessibles en fin de partie', async () => {
-  await seen(u2.page, 'Exporter avant la suppression');
+  await seen(u2.page, 'Les dessins seront supprimés dans');
+  await u2.page.getByRole('button', { name: 'Garder notre BD', exact: true }).waitFor(T);
+  await u2.page.getByRole('button', { name: 'Rejouer', exact: true }).waitFor(T);
   await tap(u2.page, 'Toutes les propositions déjà révélées');
   await seen(u2.page, 'Case 1');
   await seen(u2.page, 'autres propositions');
@@ -222,17 +257,143 @@ await step('options avancées: cachées par défaut; un autre réglage supprime 
 await step('parties simultanées: partie privée en plus, liste classée par ce qu\'il y a à faire', async () => {
   const p = u1.page;
   await p.goto(`${BASE}#/games`);
-  await seen(p, 'Terminées (1)');
-  await seen(p, 'À dessiner (1)');
+  await seen(p, 'BD terminées');
+  await seen(p, 'À toi de jouer');
+  await seen(p, 'Dessiner ma case');
   await p.goto(`${BASE}#/`);
   await tap(p, 'Partie privée entre amis');
   await seen(p, 'Copier le lien d’invitation');
   await seen(p, 'au moins 2 dessinateurs');
   await shot(p, '09-partie-privee');
   await p.goto(`${BASE}#/games`);
-  await seen(p, 'En attente de joueurs (1)');
-  await seen(p, 'Terminées (1)');
+  await seen(p, 'En attente de joueurs (1/');
+  await seen(p, 'BD terminées');
   await shot(p, '10-liste-parties');
+});
+await step('pastilles: action attendue (menu) et nouveau résultat (carte), repère local sans aucun dessin', async () => {
+  const p = u2.page;
+  await p.goto(`${BASE}#/games`);
+  await seen(p, 'BD terminées');
+  await tour(p, '22-mes-parties');
+  const store = await p.evaluate(() => localStorage.getItem('cl.improSeen.v1'));
+  const parsed = JSON.parse(store ?? '{}');
+  for (const [k, v] of Object.entries(parsed)) if (!/^[0-9a-f-]{36}$/.test(k) || !Number.isInteger(v)) throw new Error(`repère inattendu: ${k}=${v}`);
+  if (/iVBOR|data:image|blob:|nickname/.test(store ?? '')) throw new Error('donnée de dessin dans le repère local');
+  if (await p.locator('.gc.is-new').count()) throw new Error('résultat vu signalé comme nouveau');
+  await p.evaluate(() => localStorage.setItem('cl.improSeen.v1', '{}'));
+  await p.reload();
+  await p.locator('.gc.is-new .gc__chip--new').first().waitFor(T);
+  await seen(p, 'BD terminée');
+  await shot(p, '11-nouveau-resultat');
+  await p.locator('.gc.is-new a').first().tap(T);
+  await p.waitForURL(/#\/game\//, T);
+  await seen(p, 'Dessinée par');
+  await tour(p, '23-fin');
+  await p.goto(`${BASE}#/games`);
+  await seen(p, 'BD terminées');
+  await p.waitForTimeout(400);
+  if (await p.locator('.gc.is-new').count()) throw new Error('le résultat consulté reste « nouveau »');
+});
+await step('vote: agrandir ne vote jamais, son dessin ne se choisit pas, confirmation à part', async () => {
+  // Une nouvelle partie à 3: un joueur sans son dessin ne peut pas voter; on prépare le vote par la base.
+  const { page: v1 } = await newPhone();
+  const { page: v2 } = await newPhone();
+  const { page: v3 } = await newPhone();
+  const names = [[v1, 'Ada'], [v2, 'Bob'], [v3, 'Cléo']];
+  for (const [pg, name] of names) await nick(pg, name);
+  await fake.db.query('delete from impro_games where mode = \'async\'');
+  await Promise.all([v1, v2, v3].map((pg) => tap(pg, 'Jouer en Multi asynchrone')));
+  for (const pg of [v1, v2, v3]) await pg.locator('canvas[aria-label^="Zone de dessin"]').waitFor(T);
+  const gid = (await game()).id;
+  await sendDrawing(v1, 1, SENT);
+  await sendDrawing(v2, 2, SENT);
+  await sendDrawing(v3, 3, 'Quelle case doit survivre');
+  await seen(v1, 'Quelle case doit survivre');
+  const votesBefore = Number((await fake.db.query('select count(*)::int n from impro_votes where game_id = $1', [gid])).rows[0].n);
+  await tour(v1, '21-vote');
+  // Toucher un dessin l'agrandit sans voter.
+  await v1.getByRole('button', { name: /^Agrandir la proposition [ABC]$/ }).first().tap(T);
+  await v1.getByRole('dialog').waitFor(T);
+  await shot(v1, '12-vote-agrandi');
+  await v1.getByRole('dialog').getByRole('button', { name: 'Fermer', exact: true }).last().tap(T);
+  if (Number((await fake.db.query('select count(*)::int n from impro_votes where game_id = $1', [gid])).rows[0].n) !== votesBefore) throw new Error('un simple toucher a voté');
+  // Son propre dessin: consultable, jamais choisissable.
+  const mine = v1.locator('.as-pick.is-mine');
+  if ((await mine.count()) !== 1 || (await mine.getByText('Ton dessin').count()) !== 1 || (await mine.locator('.as-pick__choose').count()) !== 0) throw new Error('son propre dessin doit être marqué et non choisissable');
+  // Choisir marque la carte (bordure, icône, libellé) sans envoyer le vote.
+  const other = v1.locator('.as-pick:not(.is-mine) .as-pick__choose:not([disabled])').first();
+  await other.tap(T);
+  await v1.locator('.as-pick.is-chosen').getByText('Ton choix').waitFor(T);
+  await shot(v1, '13-vote-choisi');
+  if (Number((await fake.db.query('select count(*)::int n from impro_votes where game_id = $1', [gid])).rows[0].n) !== votesBefore) throw new Error('le choix a voté avant la confirmation');
+  await v1.getByRole('button', { name: /^Voter pour [ABC]$/ }).tap(T);
+  await seen(v1, 'Vote enregistré');
+  await v1.locator('.as-pick.is-chosen').getByText('Ton vote').waitFor(T);
+  if (Number((await fake.db.query('select count(*)::int n from impro_votes where game_id = $1', [gid])).rows[0].n) !== votesBefore + 1) throw new Error('un seul vote attendu');
+  // Les dessins des autres n'étaient pas visibles avant le vote: sur l'écran d'attente, seule l'image de ma partie est chargée.
+});
+await step('confidentialité: avant la révélation, un joueur ne reçoit que son propre dessin', async () => {
+  const { page } = await newPhone();
+  await nick(page, 'Dan');
+  await fake.db.query('delete from impro_games where mode = \'async\'');
+  await tap(page, 'Jouer en Multi asynchrone');
+  await page.locator('canvas[aria-label^="Zone de dessin"]').waitFor(T);
+  await sendDrawing(page, 4, SENT);
+  await page.waitForTimeout(500);
+  await tour(page, '20-envoyee');
+  const imgs = await page.locator('img').count();
+  if (imgs !== 1) throw new Error(`${imgs} images affichées (1 attendue: son propre dessin)`);
+  const gid = (await game()).id;
+  const other = await fake.db.query("select count(*)::int n from impro_proposals where game_id = $1", [gid]);
+  if (other.rows[0].n !== 1) throw new Error('une seule proposition attendue');
+});
+await step('erreurs: liste injoignable (jouer en Solo en attendant, réessayer), dessin indisponible, BD supprimée', async () => {
+  const { ctx, page } = await newPhone();
+  await nick(page, 'Eve');
+  let down = true;
+  await ctx.route('**/rest/v1/rpc/impro_my_games', (r) => (down ? r.abort() : r.continue()));
+  await page.goto(`${BASE}#/games`);
+  await page.reload();
+  await seen(page, 'Tes parties ne se chargent pas');
+  await page.getByRole('button', { name: 'Jouer en Solo en attendant', exact: true }).waitFor(T);
+  await shot(page, '14-erreur-liste');
+  down = false;
+  await tap(page, 'Réessayer');
+  await seen(page, 'Aucune partie pour l’instant');
+  await page.getByRole('button', { name: 'Jouer en Multi asynchrone', exact: true }).waitFor(T);
+  // Une BD supprimée ne montre plus de miniatures obsolètes.
+  await tap(page, 'Jouer en Multi asynchrone');
+  await page.locator('canvas[aria-label^="Zone de dessin"]').waitFor(T);
+  const url = page.url();
+  await sendDrawing(page, 6, SENT);
+  await ctx.route('**/storage/v1/object/sign/**', (r) => r.abort());
+  await page.reload();
+  await seen(page, 'Dessin indisponible');
+  await ctx.unroute('**/storage/v1/object/sign/**');
+  await fake.db.query('alter table impro_games disable trigger impro_games_guard');
+  await fake.db.query("update impro_games set status = 'expired', purged_at = now() where id = (select id from impro_games where mode = 'async' order by created_at desc limit 1)");
+  await fake.db.query('alter table impro_games enable trigger impro_games_guard');
+  await page.goto(url);
+  await page.reload();
+  await seen(page, 'Dessins supprimés');
+  if (await page.locator('img').count()) throw new Error('image affichée pour une BD supprimée');
+  await page.goto(`${BASE}#/games`);
+  // Le serveur n'expose plus une partie purgée dans la liste: aucune carte, aucune miniature obsolète.
+  await page.getByText(/Les dessins ont été supprimés|Aucune partie pour l’instant/).first().waitFor(T);
+  if (await page.locator('.gc__thumb:not(.gc__thumb--empty)').count()) throw new Error('miniature obsolète');
+});
+await step('limite de parties simultanées: message clair et accès à « Mes parties »', async () => {
+  const { page } = await newPhone();
+  await nick(page, 'Fay');
+  let blocked = false;
+  for (let i = 0; i < 9 && !blocked; i++) {
+    await page.goto(`${BASE}#/`);
+    await page.getByRole('button', { name: 'Partie privée entre amis', exact: true }).tap(T);
+    blocked = await page.getByRole('button', { name: 'Voir mes parties', exact: true }).waitFor({ timeout: 4000 }).then(() => true, () => false);
+  }
+  if (!blocked) throw new Error('aucune limite atteinte');
+  await seen(page, 'trop de parties en cours');
+  await shot(page, '15-limite-parties');
 });
 await step('jamais de contact avec un vrai Supabase', async () => {
   if (fake.log.some((l) => /supabase\.co/.test(l))) throw new Error('requête vers un vrai Supabase');

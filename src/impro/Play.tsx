@@ -29,6 +29,7 @@ export function PlayScreen() {
   const [joinOpen, setJoinOpen] = useState(false);
   const [link, setLink] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
 
   useEffect(() => {
     fetchRules().then((r) => { setRules(r); setConfig(defaultLiveConfig(r)); setAsyncCfg(defaultAsyncConfig(r)); }, (e) => setError(errorText(e)));
@@ -38,11 +39,13 @@ export function PlayScreen() {
     if (!config) return;
     setBusy(true);
     setError(null);
+    setErrorCode(null);
     try {
       const r = await createGame({ mode: 'live', visibility: 'invite', ...toPatch(config) });
       go({ name: 'host', id: r.game.id });
     } catch (e) {
       setError(errorText(e));
+      setErrorCode((e as { code?: string }).code ?? null);
       setBusy(false);
     }
   };
@@ -52,6 +55,7 @@ export function PlayScreen() {
     if (kind === 'private' && !asyncCfg) return;
     setAsyncBusy(kind);
     setError(null);
+    setErrorCode(null);
     try {
       const r: ImproResult = kind === 'find'
         ? await matchmake(advanced && asyncCfg ? { totalCases: asyncCfg.totalCases, maxPlayers: asyncCfg.maxPlayers, hours: asyncCfg.hours } : {})
@@ -59,6 +63,7 @@ export function PlayScreen() {
       go({ name: 'game', id: r.game.id });
     } catch (e) {
       setError(errorText(e));
+      setErrorCode((e as { code?: string }).code ?? null);
       setAsyncBusy(null);
     }
   };
@@ -162,7 +167,9 @@ export function PlayScreen() {
         {error && (
           <div className="imp-notice imp-notice--error hm-error" role="alert">
             <span>{error}</span>
-            <ToyButton variant="soft" size="s" icon="pencil" onClick={() => go({ name: 'solo', cases: DEFAULT_SOLO_CASES })}>Jouer en Solo en attendant</ToyButton>
+            {errorCode === 'ASYNC_LIMIT'
+              ? <ToyButton variant="soft" size="s" icon="archive" onClick={() => go({ name: 'games' })}>Voir mes parties</ToyButton>
+              : <ToyButton variant="soft" size="s" icon="pencil" onClick={() => go({ name: 'solo', cases: DEFAULT_SOLO_CASES })}>Jouer en Solo en attendant</ToyButton>}
           </div>
         )}
       </div>

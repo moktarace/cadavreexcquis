@@ -4,29 +4,24 @@ import { previewPng } from '../editor/export';
 import { EditorSession } from '../editor/session';
 import { EditorWorkspace } from '../editor/ui/EditorWorkspace';
 import { PageFrame } from '../ui/Page';
-import { voteEnabled, IMAGE_HINTS, type ImgStatus, type SignedImages } from './images';
+import { voteEnabled, IMAGE_HINTS, type ImgStatus } from './images';
 import { ToyButton, ToyCard, ToyDialog } from '../ui';
-import { ensureSession } from '../backend/api';
-import { getStatus } from '../push/client';
-import { cancelGame, castVote, leaveGame, matchmake, startGame, submitProposal, uploadProposal } from './api';
+import { cancelGame, castVote, leaveGame, startGame, submitProposal, uploadProposal } from './api';
 import { ExportPanel } from './ExportPanel';
 import { errorText } from './forms';
 import { CoinGate, CoinReplay } from './CoinVerdict';
 import { PlayerChips, ProposalCard, Strip, Timer, basePath, CopyButton, useImproImages } from './parts';
-import { ACTION_TEXTS, COIN_TEXTS, STEP_TITLES, followUpText, improLink, methodNote, phaseSummary, recruitingStatus, type NotifState } from './steps';
+import { ACTION_TEXTS, COIN_TEXTS, STEP_TITLES, improLink, methodNote, phaseSummary } from './steps';
 import type { ImproView } from './types';
 import { RoundsButton } from './Rounds';
 import { useImproGame } from './useGame';
+import { AsyncBody } from './async/Screens';
+import type { Ctx } from './async/ctx';
+import { discovery } from './async/progress';
+import { markSeen, useSeenCount } from './async/seen';
 
 const nonWhite = (pixels: Uint8Array) => pixels.reduce((n, v) => n + (v ? 1 : 0), 0);
 const home = () => go({ name: 'games' });
-
-interface Ctx {
-  view: ImproView;
-  offset: number;
-  images: SignedImages;
-  apply: (v: ImproView) => void;
-}
 
 export function PlayerScreen({ id }: { id: string }) {
   const { view, error, offset, refresh, apply } = useImproGame(id);
@@ -35,9 +30,17 @@ export function PlayerScreen({ id }: { id: string }) {
   const [editing, setEditing] = useState<number | null>(null);
   const [declined, setDeclined] = useState<number | null>(null);
   const action = view?.my_action;
+  // Multi asynchrone: au retour dans une partie, le verdict pas encore découvert passe avant l'éditeur ou le vote.
+  const seen = useSeenCount(view?.mode === 'async' ? view.id : null);
+  const isAsync = !!view && view.mode === 'async' && view.is_player;
+  const found = view && isAsync && view.status !== 'lobby' && (action === 'draw' || action === 'vote') ? discovery(view, seen) : null;
   useEffect(() => {
-    if (view && action === 'draw' && view.status === 'drawing' && editing === null && declined !== view.position) setEditing(view.position);
-  }, [view, action, editing, declined]);
+    if (view && !found && action === 'draw' && view.status === 'drawing' && editing === null && declined !== view.position) setEditing(view.position);
+  }, [view, found, action, editing, declined]);
+  // Les verdicts affichés sans question (attente, fin) comptent comme découverts.
+  useEffect(() => {
+    if (view && isAsync && !found && editing === null) markSeen(view.id, view.cases.length);
+  }, [view, isAsync, found, editing]);
 
   if (!view) {
     return (
@@ -55,13 +58,22 @@ export function PlayerScreen({ id }: { id: string }) {
   return (
     <PageFrame
       title={view.theme ?? 'Cases Impro'}
-      subtitle={phaseSummary(view)}
+      subtitle={view.mode === 'async' ? undefined : phaseSummary(view)}
       tone="lavender"
       right={<ToyButton variant="soft" size="s" iconOnly icon="home" aria-label="Mes parties" onClick={home} />}
     >
       {error && <p className="imp-notice" role="status">Connexion instable: {error} Ce que tu vois peut avoir quelques secondes de retard.</p>}
-      <Header {...ctx} />
-      <Step {...ctx} onResume={() => setDeclined(null)} />
+      {view.mode === 'async' ? (
+        <>
+          {view.step === 'lobby' && <Header {...ctx} />}
+          <AsyncBody ctx={ctx} found={found} onContinue={() => markSeen(view.id, view.cases.length)} onResume={() => setDeclined(null)} lobby={<Lobby {...ctx} />} />
+        </>
+      ) : (
+        <>
+          <Header {...ctx} />
+          <Step {...ctx} onResume={() => setDeclined(null)} />
+        </>
+      )}
     </PageFrame>
   );
 }
@@ -145,53 +157,8 @@ function Lobby({ view, offset, apply }: Ctx) {
   );
 }
 
-/** Les notifications sont-elles réellement actives sur cet appareil? On ne promet une alerte que si oui. */
-function useNotifState(): NotifState {
-  const [state, setState] = useState<NotifState>(null);
-  useEffect(() => {
-    let alive = true;
-    ensureSession()
-      .then((me) => getStatus(me.userId))
-      .then((s) => alive && setState(s.subscribed ? 'on' : s.support.ok && s.configured ? 'off' : 'unavailable'), () => alive && setState('unavailable'));
-    return () => {
-      alive = false;
-    };
-  }, []);
-  return state;
-}
-
-/** Après la publication dans une partie en recrutement: le jeu cherche les autres dessinateurs, le joueur peut déjà dessiner une autre partie. */
-function Published({ view, images }: Ctx) {
-  const notif = useNotifState();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const mine = view.proposals.find((p) => p.id === view.my_proposal?.id);
-  const again = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      go({ name: 'game', id: (await matchmake()).game.id });
-    } catch (e) {
-      setError(errorText(e));
-      setBusy(false);
-    }
-  };
-  return (
-    <ToyCard tone="green" title="Ta proposition est envoyée !" icon="check">
-      <p className="plain-text">On s’occupe de trouver les autres dessinateurs. {followUpText(notif)}</p>
-      <p className="hint">{recruitingStatus(view)}</p>
-      <div className="row-buttons">
-        <ToyButton variant="primary" icon="pencil" disabled={busy} onClick={() => void again()}>{busy ? 'Recherche…' : 'Dessiner encore'}</ToyButton>
-        <ToyButton variant="soft" icon="home" onClick={home}>Mes parties</ToyButton>
-      </div>
-      {mine && <div className="imp-mine"><ProposalCard p={mine} images={images} state={{ note: 'Ton dessin' }} /></div>}
-      {error && <p className="imp-notice imp-notice--error" role="alert">{error}</p>}
-    </ToyCard>
-  );
-}
-
 /** Dessin envoyé (ou partie suivie): on attend les autres, la BD jusqu'ici reste sous les yeux. */
-function DrawWait({ view, images, offset, apply, onResume }: Ctx & { onResume: () => void }) {
+function DrawWait({ view, images, onResume }: Ctx & { onResume: () => void }) {
   const mine = view.my_proposal && view.my_proposal.position === view.position ? view.proposals.find((p) => p.id === view.my_proposal!.id) : null;
   const last = view.cases.at(-1);
   const lastProposal = last ? view.proposals.find((p) => p.id === last.proposal_id) : null;
@@ -205,7 +172,6 @@ function DrawWait({ view, images, offset, apply, onResume }: Ctx & { onResume: (
       setError(errorText(e));
     }
   };
-  if (mine && view.recruiting && view.status === 'drawing') return <Published view={view} images={images} offset={offset} apply={apply} />;
   return (
     <>
       <ToyCard tone={mine ? 'green' : 'plain'} title={mine ? 'Dessin envoyé !' : STEP_TITLES.drawing} icon={mine ? 'check' : 'eye'}>

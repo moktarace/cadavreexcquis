@@ -9,9 +9,11 @@ export interface GamesState {
   error: string | null;
   /** Il y a quelque chose à faire (dessiner, voter, animer): pastille du menu. */
   hasTodo: boolean;
+  /** Relit la liste tout de suite (« Réessayer »). */
+  refresh: () => void;
 }
 
-const Ctx = createContext<GamesState>({ games: null, error: null, hasTodo: false });
+const Ctx = createContext<GamesState>({ games: null, error: null, hasTodo: false, refresh: () => undefined });
 
 /**
  * La liste de mes parties, partagée par les écrans de premier niveau: lue à l'ouverture, puis toutes les 30 s et au
@@ -20,6 +22,7 @@ const Ctx = createContext<GamesState>({ games: null, error: null, hasTodo: false
 export function GamesProvider({ children }: { children: ReactNode }) {
   const [games, setGames] = useState<ImproSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     let alive = true;
     const load = () => myGames().then((g) => alive && (setGames(g), setError(null)), (e) => alive && setError(errorText(e)));
@@ -32,8 +35,8 @@ export function GamesProvider({ children }: { children: ReactNode }) {
       clearInterval(t);
       document.removeEventListener('visibilitychange', again);
     };
-  }, []);
-  const value = useMemo<GamesState>(() => ({ games, error, hasTodo: !!games?.some((g) => bucketOf(g) === 'mine') }), [games, error]);
+  }, [tick]);
+  const value = useMemo<GamesState>(() => ({ games, error, hasTodo: !!games?.some((g) => bucketOf(g) === 'mine'), refresh: () => setTick((t) => t + 1) }), [games, error]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

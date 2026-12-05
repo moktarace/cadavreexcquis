@@ -7,7 +7,7 @@ import { deletionNotice } from './steps';
 import type { ImproView } from './types';
 import { zipStore } from './zip';
 
-async function fetchAll(paths: readonly string[]): Promise<Map<string, Blob>> {
+export async function fetchAll(paths: readonly string[]): Promise<Map<string, Blob>> {
   const urls = await signedUrls(paths);
   const out = new Map<string, Blob>();
   for (const p of paths) {
@@ -20,8 +20,18 @@ async function fetchAll(paths: readonly string[]): Promise<Map<string, Blob>> {
   return out;
 }
 
-/** Exports de fin de partie: BD finale, ses propres propositions, toutes les propositions révélées. Tout se fait sur l'appareil. */
-export function ExportPanel({ view }: { view: ImproView }) {
+/** La BD finale en PNG, composée sur l'appareil (crédits des auteurs compris). */
+export async function exportSheet(view: ImproView): Promise<void> {
+  const files = await fetchAll(view.cases.map((c) => c.image_path));
+  const images = await Promise.all(view.cases.map((c) => createImageBitmap(files.get(c.image_path)!)));
+  download(await sheetPng(images, view.theme ?? 'Cases Impro', view.cases.map((c) => c.author)), `cases-impro-${safeName(view.theme ?? 'bd')}.png`);
+}
+
+/**
+ * Exports de fin de partie: BD finale, ses propres propositions, toutes les propositions révélées. Tout se fait sur l'appareil.
+ * `compact` (Multi asynchrone): seuls les ZIP, la BD finale ayant son propre bouton sur l'écran de fin.
+ */
+export function ExportPanel({ view, compact = false }: { view: ImproView; compact?: boolean }) {
   const [busy, setBusy] = useState<ExportScope | null>(null);
   const [error, setError] = useState<string | null>(null);
   const scopes = exportScopes(view);
@@ -33,9 +43,7 @@ export function ExportPanel({ view }: { view: ImproView }) {
     setError(null);
     try {
       if (scope === 'sheet') {
-        const files = await fetchAll(view.cases.map((c) => c.image_path));
-        const images = await Promise.all(view.cases.map((c) => createImageBitmap(files.get(c.image_path)!)));
-        download(await sheetPng(images, view.theme ?? 'Cases Impro', view.cases.map((c) => c.author)), `${base}.png`);
+        await exportSheet(view);
       } else {
         const plan = archivePlan(view, scope);
         const files = await fetchAll(plan.map((e) => e.path));
@@ -49,6 +57,20 @@ export function ExportPanel({ view }: { view: ImproView }) {
       setBusy(null);
     }
   };
+
+  if (compact) {
+    if (!scopes.mine && !scopes.all) return null;
+    return (
+      <ToyCard tone="lavender" title="Autres exports" icon="download">
+        <div className="row-buttons">
+          {scopes.mine && <ToyButton variant="soft" icon="download" disabled={!!busy} onClick={() => void run('mine')}>{busy === 'mine' ? 'Préparation…' : 'Mes propositions (ZIP)'}</ToyButton>}
+          {scopes.all && <ToyButton variant="soft" icon="download" disabled={!!busy} onClick={() => void run('all')}>{busy === 'all' ? 'Préparation…' : 'Toutes les propositions révélées (ZIP)'}</ToyButton>}
+        </div>
+        <p className="hint">{RIGHTS_NOTICE}</p>
+        {error && <p className="imp-notice imp-notice--error" role="alert">{error}</p>}
+      </ToyCard>
+    );
+  }
 
   return (
     <ToyCard tone="lavender" title="Exporter avant la suppression" icon="download">
