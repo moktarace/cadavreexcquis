@@ -1,23 +1,35 @@
 # Cases Impro
 
-**Une application. Un jeu. Deux façons d'y jouer. Dessiner. Voter. Recommencer.**
+**Une application. Un jeu. Trois façons d'y jouer. Dessiner. Voter. Recommencer.**
 
 Cases Impro est une BD collective, inspirée de 4コマ妖精DX. À chaque case, tout le monde dessine une proposition dans le même thème (une image de 320 × 240, six couleurs), les propositions sont révélées ensemble, chacun vote pour sa préférée (jamais pour la sienne), et la plus votée devient la **case survivante** : la BD continue. Personne n'est éliminé, seules les cases le sont. À la fin, on exporte la BD ; les dessins sont ensuite supprimés pour de bon, 48 h après la fin de la partie.
 
 Application web installable (PWA), React + TypeScript, backend Supabase (PostgreSQL, Auth anonyme, Storage privé, Edge Functions). Elle est publiée sur GitHub Pages : <https://moktarace.github.io/cadavreexcquis/> (le nom du dépôt est technique et ne change pas).
 
-## Les deux façons de jouer
+## Les trois façons de jouer
 
-### Asynchrone : chacun à son rythme
+### Solo : affronte le Rédacteur en chef
 
-Écran **Jouer**, carte « Asynchrone ».
+Écran **Jouer**, carte « Solo » → **Jouer en Solo** : une partie de 4 cases démarre aussitôt (aucun écran de réglage, aucun chronomètre, aucune difficulté). Le Rédacteur en chef et le hasard remplacent les autres dessinateurs, jamais la créativité du joueur.
 
-- **Jouer en asynchrone** : un seul bouton, aucun réglage, aucun salon d'attente. Le serveur rejoint ou crée une partie publique « en recrutement » (thème tiré au hasard dans la banque) et l'éditeur s'ouvre aussitôt : quand on a envie de dessiner, on prend son stylet. C'est au jeu de trouver les autres dessinateurs, pas au joueur. Après l'envoi : « Ta proposition est envoyée ! », puis **Dessiner encore** (une autre partie) ou **Mes parties**. Deux joueurs simultanés ne créent jamais deux parties à moitié vides.
+- **Case 1** : thème tiré au hasard dans la banque embarquée, dessin libre, définitif une fois validé.
+- **Cases intermédiaires** : le Rédacteur en chef annonce **deux contraintes narratives différentes** avant que tu dessines. Tu dessines la **proposition A (Pile)** puis la **proposition B (Face)** à partir des mêmes cases survivantes ; chacune est définitive dès qu'elle est validée. Les deux s'affichent côte à côte et tu lances la **pièce** (50 / 50, un seul tirage, pas de relance) : la case survivante rejoint la BD, l'autre est supprimée.
+- **Dernière case** : « Trouve-moi une bonne fin ! », dessin libre, ni contrainte ni pile ou face.
+- **Jokers** (parties de 6 cases et plus) : après le verdict, « Utiliser un Joker » l'**inverse** (jamais de nouveau tirage, un seul par verdict, jamais renouvelé). Aucun Joker, ni mention du Joker, sur 4 cases.
+- **Options avancées** (repliées) : 4 cases (6 dessins, 2 pile ou face, 0 Joker), 6 (10, 4, 1), 8 (14, 6, 1), 16 (30, 14, 2).
+- À la fin : la BD des cases survivantes, **Exporter ma BD** (PNG, autant de fois que l'écran reste ouvert), **Rejouer**, **Retour à l'accueil**. Ni score, ni classement, ni récompense.
+- **Entièrement éphémère et hors ligne** : aucun compte, aucune requête Supabase, rien dans LocalStorage, SessionStorage, IndexedDB ni Cache Storage ; les dessins ne vivent qu'en mémoire vive et sont libérés dès qu'ils sont éliminés ou que la partie se termine. Une fermeture, un rechargement ou un abandon perd la BD (confirmation avant d'abandonner, protection du navigateur à la fermeture ; ni sauvegarde automatique ni reprise). Aucune IA, aucune vérification des dessins : le joueur respecte volontairement les contraintes. Voir [docs/cases-impro.md](docs/cases-impro.md#mode-solo).
+
+### Multi asynchrone : chacun à son rythme
+
+Écran **Jouer**, carte « Multi asynchrone ».
+
+- **Jouer en Multi asynchrone** : un seul bouton, aucun réglage, aucun salon d'attente. Le serveur rejoint ou crée une partie publique « en recrutement » (thème tiré au hasard dans la banque) et l'éditeur s'ouvre aussitôt : quand on a envie de dessiner, on prend son stylet. C'est au jeu de trouver les autres dessinateurs, pas au joueur. Après l'envoi : « Ta proposition est envoyée ! », puis **Dessiner encore** (une autre partie) ou **Mes parties**. Deux joueurs simultanés ne créent jamais deux parties à moitié vides.
 - **Options avancées** (repliées par défaut) : nombre de cases, de dessinateurs, délai ; seules les parties aux réglages identiques sont réunies.
 - **Partie privée entre amis** : on envoie le lien d'invitation (salon d'attente, lancement quand les places sont prises ou à l'échéance avec au moins 3 joueurs).
 - Le délai de dessin (**12, 24 ou 48 h**, 24 h par défaut) ne démarre qu'à la publication du premier dessin ; on peut rejoindre tant qu'il garantit au nouveau venu au moins la moitié de sa durée. À la fin, avec **2 dessins ou plus** : révélation et vote avec ceux qui ont dessiné ; avec **un seul**, jamais de vote : la partie reste ouverte jusqu'à l'arrivée d'un deuxième dessinateur (voir [docs/cases-impro.md](docs/cases-impro.md#jeu-asynchrone-immédiat-migration-0007)). On dessine quand on veut, on ferme l'application, on revient plus tard : une notification prévient quand la partie avance (si elle est activée dans Réglages ; sinon l'écran le dit et renvoie vers **Mes parties**).
 - Le tour avance seul quand tout le monde a joué ou quand le délai est écoulé. Un joueur qui ne joue pas deux tours de suite est écarté et ne bloque plus personne ; moins de deux joueurs actifs, ou sept jours sans activité : la partie est abandonnée.
-- Jusqu'à 6 parties asynchrones en cours par joueur. **Mes parties** classe ce qui t'attend, ce qui attend les autres et les parties terminées.
+- Jusqu'à 6 parties Multi asynchrones en cours par joueur. **Mes parties** classe ce qui t'attend, ce qui attend les autres et les parties terminées.
 
 ### Live : tous ensemble, sur Discord ou devant un écran
 
@@ -33,12 +45,13 @@ Image unique de 320 × 240, jamais suréchantillonnée. Stylo (tailles, textures
 
 ## Navigation
 
-Trois entrées : **Jouer** (actions rapides : ce qui t'attend, jouer en asynchrone, partie privée, salle live, rejoindre des amis), **Mes parties**, **Réglages** (pseudonyme, compte, notifications, installation, administration pour les administrateurs).
+Trois entrées : **Jouer** (actions rapides : ce qui t'attend, Solo, Multi asynchrone, partie privée, salle live, rejoindre des amis), **Mes parties**, **Réglages** (pseudonyme, compte, notifications, installation, administration pour les administrateurs).
 
 | Route | Écran |
 | --- | --- |
 | `#/` | Jouer |
 | `#/games` | Mes parties |
+| `#/solo`, `#/solo/<cases>` | Solo (4 cases par défaut ; 6, 8 ou 16 via les options avancées) |
 | `#/settings`, `#/admin` | Réglages, Administration |
 | `#/join/<jeton>` | Invitation |
 | `#/game/<id>`, `#/host/<id>` | Joueur, régie de l'animateur |

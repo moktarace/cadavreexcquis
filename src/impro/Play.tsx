@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { go, hrefOf } from '../app/router';
 import { PageFrame } from '../ui/Page';
 import { ToyButton, ToyCard } from '../ui';
+import { DEFAULT_SOLO_CASES, SOLO_FORMATS, describeFormat } from '../solo/config';
 import { createGame, fetchRules, matchmake } from './api';
 import { AsyncOptions, ConfigForm, defaultAsyncConfig, defaultLiveConfig, errorText, toPatch, tokenFromInput, type AsyncConfig, type LiveConfig } from './forms';
 import { GameRow } from './Games';
@@ -10,9 +11,9 @@ import type { ImproResult, ImproRules } from './types';
 import { useGames } from './useGames';
 
 /**
- * Accueil de Cases Impro. Une application, un jeu, deux façons d'y jouer: chacun à son rythme (asynchrone) ou tous
- * ensemble, animé par l'un d'entre nous, sur Discord ou devant un écran (live). Les actions rapides viennent d'abord:
- * ce qui m'attend, puis jouer tout de suite en asynchrone, créer une partie privée, ouvrir une salle live, rejoindre des amis.
+ * Accueil de Cases Impro. Une application, un jeu, trois façons d'y jouer: seul face au Rédacteur en chef (Solo, sans compte ni
+ * serveur), avec les autres chacun à son rythme (Multi asynchrone), ou tous ensemble sur Discord ou devant un écran (Live).
+ * Les actions rapides viennent d'abord: ce qui m'attend, puis les trois modes, puis rejoindre des amis.
  */
 export function PlayScreen() {
   const [rules, setRules] = useState<ImproRules | null>(null);
@@ -23,6 +24,8 @@ export function PlayScreen() {
   const [busy, setBusy] = useState(false);
   const [asyncBusy, setAsyncBusy] = useState<'find' | 'private' | null>(null);
   const [advanced, setAdvanced] = useState(false);
+  const [soloOptions, setSoloOptions] = useState(false);
+  const [soloCases, setSoloCases] = useState(DEFAULT_SOLO_CASES);
   const [link, setLink] = useState('');
   const [error, setError] = useState<string | null>(null);
 
@@ -42,7 +45,7 @@ export function PlayScreen() {
       setBusy(false);
     }
   };
-  // « Jouer en asynchrone » n'a pas besoin de réglages: le serveur choisit la partie, le thème et les durées par défaut.
+  // « Jouer en Multi asynchrone » n'a pas besoin de réglages: le serveur choisit la partie, le thème et les durées par défaut.
   // Les options avancées ne sont envoyées que si le joueur les a ouvertes.
   const startAsync = async (kind: 'find' | 'private') => {
     if (!asyncCfg) return;
@@ -65,7 +68,7 @@ export function PlayScreen() {
 
   return (
     <PageFrame title="Cases Impro" subtitle="Dessiner. Voter. Recommencer." tone="lavender">
-      <p className="imp-lead">Une application. Un jeu. Deux façons d’y jouer.</p>
+      <p className="imp-lead">Une application. Un jeu. Trois façons d’y jouer.</p>
 
       {grouped && grouped.mine.length > 0 && (
         <ToyCard tone="yellow" title="À toi de jouer" icon="pencil">
@@ -77,10 +80,28 @@ export function PlayScreen() {
         <p className="imp-notice" role="status">Rien à faire pour l’instant : {waiting} partie{waiting > 1 ? 's' : ''} en attente des autres. <a href={hrefOf({ name: 'games' })}>Mes parties</a></p>
       )}
 
-      <ToyCard tone="plain" title="Asynchrone : à ton rythme" icon="clock">
-        <p className="plain-text">Appuie, dessine : le jeu s’occupe de trouver les autres dessinateurs. Ferme l’application quand tu veux, on te prévient quand la partie avance.</p>
+      <ToyCard tone="yellow" title="Solo : affronte le Rédacteur en chef" icon="pencil">
+        <p className="plain-text">Deux idées à dessiner, une pièce qui tranche, une seule case survivante. Sans compte, sans connexion, sans chronomètre : rien n’est conservé quand tu quittes.</p>
         <div className="row-buttons">
-          <ToyButton variant="primary" size="l" icon="pencil" disabled={!!asyncBusy} onClick={() => void startAsync('find')}>{asyncBusy === 'find' ? 'Ouverture…' : 'Jouer en asynchrone'}</ToyButton>
+          <ToyButton variant="primary" size="l" icon="pencil" onClick={() => go({ name: 'solo', cases: soloOptions ? soloCases : DEFAULT_SOLO_CASES })}>Jouer en Solo</ToyButton>
+        </div>
+        <div className="row-buttons">
+          <ToyButton variant="ghost" size="s" aria-expanded={soloOptions} onClick={() => setSoloOptions((o) => !o)}>{soloOptions ? 'Masquer les options avancées du Solo' : 'Options avancées du Solo'}</ToyButton>
+        </div>
+        {soloOptions && (
+          <label className="imp-field">
+            <span>Format de la BD</span>
+            <select value={soloCases} onChange={(e) => setSoloCases(Number(e.target.value))}>
+              {SOLO_FORMATS.map((f) => <option key={f.cases} value={f.cases}>{describeFormat(f)}</option>)}
+            </select>
+          </label>
+        )}
+      </ToyCard>
+
+      <ToyCard tone="plain" title="Multi asynchrone : à ton rythme" icon="clock">
+        <p className="plain-text">Dessine avec les autres, chacun à son rythme : le jeu s’occupe de trouver les autres dessinateurs. Ferme l’application quand tu veux, on te prévient quand la partie avance.</p>
+        <div className="row-buttons">
+          <ToyButton variant="primary" size="l" icon="pencil" disabled={!!asyncBusy} onClick={() => void startAsync('find')}>{asyncBusy === 'find' ? 'Ouverture…' : 'Jouer en Multi asynchrone'}</ToyButton>
         </div>
         <div className="row-buttons">
           <ToyButton variant="ghost" size="s" disabled={!!asyncBusy} aria-expanded={advanced} onClick={() => setAdvanced((a) => !a)}>{advanced ? 'Masquer les options avancées' : 'Options avancées'}</ToyButton>
@@ -88,7 +109,7 @@ export function PlayScreen() {
         {advanced && rules && asyncCfg && (
           <>
             <AsyncOptions rules={rules} value={asyncCfg} onChange={setAsyncCfg} disabled={!!asyncBusy} />
-            <p className="hint">Ces réglages valent pour « Jouer en asynchrone » comme pour une partie privée. Seules les parties aux réglages identiques sont réunies.</p>
+            <p className="hint">Ces réglages valent pour « Jouer en Multi asynchrone » comme pour une partie privée. Seules les parties aux réglages identiques sont réunies.</p>
           </>
         )}
         <div className="row-buttons">
@@ -97,7 +118,7 @@ export function PlayScreen() {
       </ToyCard>
 
       <ToyCard tone="plain" title="Discord / Live : tous ensemble" icon="pencil">
-        <p className="plain-text">Tout le monde dessine la même case en même temps, on découvre les dessins, on vote, et la BD continue. Idéal pour une jam sur Discord ou devant un vidéoprojecteur.</p>
+        <p className="plain-text">Joue ensemble en temps réel : tout le monde dessine la même case en même temps, on découvre les dessins, on vote, et la BD continue. Idéal pour une jam sur Discord ou devant un vidéoprojecteur.</p>
         {creating && rules && config ? (
           <>
             <ConfigForm rules={rules} value={config} onChange={setConfig} disabled={busy} />

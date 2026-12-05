@@ -14,7 +14,7 @@ export function GameRow({ g, bucket }: { g: ImproSummary; bucket: GameKind | 'mi
     <li>
       <a href={gameHref(g)}>
         <strong>{g.theme}</strong>
-        <span>{g.mode === 'live' ? 'En direct' : g.recruiting && g.status === 'drawing' ? 'Asynchrone · en recrutement' : 'Asynchrone'} · {phaseSummary({ step: g.step, position: g.position, total_cases: g.total_cases })}{g.is_host && g.mode === 'live' ? ' · animateur' : ''}</span>
+        <span>{g.mode === 'live' ? 'En direct' : g.recruiting && g.status === 'drawing' ? 'Multi asynchrone · en recrutement' : 'Multi asynchrone'} · {phaseSummary({ step: g.step, position: g.position, total_cases: g.total_cases })}{g.is_host && g.mode === 'live' ? ' · animateur' : ''}</span>
         <span className="hint">
           {bucket === 'done' ? deletionNotice(g.expires_at) : ACTION_TEXTS[g.my_action]}
           {bucket !== 'done' && left !== null && g.mode === 'async' ? ` · ${g.status === 'lobby' ? 'départ automatique dans' : 'fin du tour dans'} ${clock(left)}` : ''}

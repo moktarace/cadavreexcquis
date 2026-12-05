@@ -13,6 +13,8 @@ import { syncSubscription } from './push/client';
 
 // Les écrans d'une partie (éditeur, régie, écran de diffusion) sont chargés à part: l'accueil reste léger.
 const GameRoutes = lazy(() => import('./impro/GameRoutes'));
+// Le Solo n'utilise ni compte ni serveur: son écran est hors des fournisseurs qui interrogent Supabase.
+const SoloRoute = lazy(() => import('./solo/SoloScreen'));
 
 type GameRoute = Extract<Route, { name: 'join' | 'game' | 'host' | 'display' }>;
 const isGameRoute = (r: Route): r is GameRoute => r.name === 'join' || r.name === 'game' || r.name === 'host' || r.name === 'display';
@@ -50,7 +52,7 @@ function Screens({ route }: { route: Route }) {
   return (
     <GamesProvider>
       <div className="app-shell">
-        {!online && <p className="offline-banner" role="status">Hors connexion : tu ne pourras ni envoyer un dessin ni voter tant que le réseau n’est pas revenu.</p>}
+        {!online && <p className="offline-banner" role="status">Hors connexion : le Solo reste jouable. Le Multi asynchrone et le Live reprendront au retour du réseau.</p>}
         <main>
           <Page route={route} />
         </main>
@@ -63,12 +65,21 @@ function Screens({ route }: { route: Route }) {
 export function App() {
   const route = useRoute();
   // Garde l'abonnement aux notifications aligné quand le navigateur l'a renouvelé.
+  const solo = route.name === 'solo';
   useEffect(() => {
+    if (solo) return;
     ensureSession().then((me) => syncSubscription(me.userId), () => undefined);
-  }, []);
+  }, [solo]);
   useEffect(() => {
     document.title = 'Cases Impro';
   }, [route.name]);
+  if (route.name === 'solo') {
+    return (
+      <Suspense fallback={null}>
+        <SoloRoute cases={route.cases} />
+      </Suspense>
+    );
+  }
   if (isGameRoute(route)) {
     return (
       <Suspense fallback={null}>

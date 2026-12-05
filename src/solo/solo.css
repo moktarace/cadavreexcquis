@@ -1,0 +1,39 @@
+/* ───────────── Cases Impro · Solo ───────────── */
+.solo .solo-chief__line { margin: 0; font: 900 1.05rem / 1.3 var(--font-body); text-wrap: balance; }
+.solo .screen > * + * { margin-top: var(--space-3); }
+
+.solo-versus { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+@media (max-width: 340px) { .solo-versus { grid-template-columns: 1fr; } }
+
+.solo-card { position: relative; display: grid; align-content: start; gap: 6px; margin: 0; padding: 10px; border: 3px solid var(--ink); border-radius: var(--radius-m, 12px); color: var(--ink); box-shadow: 0 4px 0 var(--ink); }
+.solo-card--pile { background: var(--yellow-soft); }
+.solo-card--face { background: var(--pink-soft); }
+.solo-card__rule { margin: 4px 0 0; font: 900 1.05rem / 1.3 var(--font-body); text-wrap: balance; }
+.solo-card figcaption { font: 800 0.8rem / 1.25 var(--font-body); }
+.solo-card__verdict { font: 900 0.95rem var(--font-body); text-align: center; }
+.solo-card.is-winner { background: var(--green); box-shadow: 0 4px 0 var(--green-deep), 0 0 0 5px var(--green); animation: imp-pop 300ms ease-out; }
+.solo-card.is-loser { opacity: 0.55; filter: saturate(0.3); }
+
+.solo-badge { display: inline-block; justify-self: start; padding: 0 10px; border: 3px solid var(--ink); border-radius: var(--radius-pill); color: var(--ink); font: 900 0.8rem / 22px var(--font-body); }
+.solo-badge--pile { background: var(--yellow); }
+.solo-badge--face { background: var(--pink); }
+
+.solo-brief__rule { flex: 1 1 100%; color: #fff; font: 900 0.95rem / 1.25 var(--font-body); }
+.solo-brief__line { flex: 1 1 100%; font-style: italic; }
+
+/* Pièce: un retournement court; l'état de repos montre le côté tiré, sans mouvement si l'utilisateur le demande. */
+.solo-coin { --rest: 0deg; --spin: 1800deg; display: block; width: 92px; height: 92px; margin: var(--space-3) auto; perspective: 500px; }
+.solo-coin[data-side='face'] { --rest: 180deg; --spin: 1980deg; }
+.solo-coin__disc { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; transform: rotateY(var(--rest)); }
+.solo-coin.is-flipping .solo-coin__disc { animation: solo-coin 1.2s cubic-bezier(0.3, 0.7, 0.4, 1) forwards; }
+.solo-coin__face { position: absolute; inset: 0; display: grid; place-items: center; border: 4px solid var(--ink); border-radius: 50%; background: var(--yellow); box-shadow: 0 4px 0 var(--yellow-deep); backface-visibility: hidden; color: var(--ink); font: 900 1.05rem var(--font-body); }
+.solo-coin__face--face { background: var(--pink); box-shadow: 0 4px 0 var(--pink-deep); transform: rotateY(180deg); }
+@keyframes solo-coin {
+  0% { transform: translateY(0) rotateY(0deg); }
+  50% { transform: translateY(-44px) rotateY(calc(var(--spin) / 2)); }
+  100% { transform: translateY(0) rotateY(var(--spin)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .solo-coin.is-flipping .solo-coin__disc { animation: none; }
+  .solo-card.is-winner { animation: none; }
+}

@@ -66,7 +66,7 @@ const CAPTION = 26;
 const FOOT = 34;
 
 /** Planche de la BD finale à la résolution réelle (320 × 240 par case), avec titre, auteur de chaque case et avertissement. */
-export async function sheetPng(images: readonly (CanvasImageSource | undefined)[], title: string, credits: readonly string[]): Promise<Blob> {
+export async function sheetPng(images: readonly (CanvasImageSource | undefined)[], title: string, credits: readonly string[], footer = 'Dessins de leurs auteurs : ne pas publier ni exploiter sans leur accord.'): Promise<Blob> {
   const cols = Math.min(images.length, 4);
   const rows = Math.ceil(images.length / cols);
   const canvas = document.createElement('canvas');
@@ -91,11 +91,11 @@ export async function sheetPng(images: readonly (CanvasImageSource | undefined)[
     ctx.strokeRect(x - 1, y - 1, WIDTH + 2, HEIGHT + 2);
     ctx.fillStyle = '#3b2a63';
     ctx.font = "800 15px 'Nunito', ui-rounded, system-ui, sans-serif";
-    ctx.fillText(`${i + 1}. ${credits[i] ?? ''}`.slice(0, 40), x, y + HEIGHT + CAPTION / 2 + 2);
+    ctx.fillText(`${i + 1}${credits[i] ? `. ${credits[i]}` : ''}`.slice(0, 40), x, y + HEIGHT + CAPTION / 2 + 2);
   });
   ctx.font = "italic 700 11px 'Nunito', ui-rounded, system-ui, sans-serif";
   ctx.fillStyle = '#6c5a9b';
-  ctx.fillText('Dessins de leurs auteurs : ne pas publier ni exploiter sans leur accord.', MARGIN, canvas.height - FOOT / 2);
+  ctx.fillText(footer, MARGIN, canvas.height - FOOT / 2);
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
   if (!blob) throw new Error('Export PNG impossible sur ce navigateur');
   return blob;

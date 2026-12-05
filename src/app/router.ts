@@ -1,9 +1,12 @@
 import { useSyncExternalStore } from 'react';
+import { DEFAULT_SOLO_CASES, SOLO_FORMATS } from '../solo/config';
 
 export type Route =
   /** Accueil: jouer. */
   | { name: 'home' }
   | { name: 'games' }
+  /** Mode Solo: tout se passe en mémoire, sans compte ni serveur. */
+  | { name: 'solo'; cases: number }
   | { name: 'settings' }
   | { name: 'admin' }
   /** Invitation (jeton), partie (identifiant), régie (identifiant), écran de diffusion (jeton). */
@@ -59,6 +62,10 @@ export function parseHash(hash: string): Route {
       return { name: 'home' };
     case 'games':
       return { name: 'games' };
+    case 'solo': {
+      const cases = Number(arg);
+      return { name: 'solo', cases: SOLO_FORMATS.some((f) => f.cases === cases) ? cases : DEFAULT_SOLO_CASES };
+    }
     case 'settings':
       return { name: 'settings' };
     case 'admin':
@@ -88,6 +95,8 @@ export function hrefOf(r: Route): string {
       return `#/${r.name}/${r.id}`;
     case 'old':
       return '#/';
+    case 'solo':
+      return r.cases === DEFAULT_SOLO_CASES ? '#/solo' : `#/solo/${r.cases}`;
     default:
       return `#/${r.name}`;
   }

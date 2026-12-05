@@ -1,4 +1,4 @@
-// Cases Impro, mode asynchrone immédiat de bout en bout: trois téléphones indépendants (Chromium), aucune régie, aucun animateur, aucun salon d'attente.
+// Cases Impro, mode Multi asynchrone immédiat de bout en bout: trois téléphones indépendants (Chromium), aucune régie, aucun animateur, aucun salon d'attente.
 // Même méthode que e2e-impro.mjs: vraie application (Vite), vrai SQL des migrations derrière le FAUX Supabase de scripts/e2e-server.mjs.
 //   PW_DIR=/chemin/avec/playwright node scripts/e2e-impro-async.mjs
 import { spawn } from 'node:child_process';
@@ -92,14 +92,14 @@ const setCases = async (n) => {
   await fake.db.query('alter table impro_games enable trigger impro_games_guard');
 };
 
-await step('« Jouer en asynchrone »: le stylet est disponible tout de suite, sans salon d\'attente ni réglage', async () => {
+await step('« Jouer en Multi asynchrone »: le stylet est disponible tout de suite, sans salon d\'attente ni réglage', async () => {
   for (const [p, name] of [[u1, 'Lou'], [u2, 'Max'], [u3, 'Zoé']]) await nick(p.page, name);
   const ids = (await fake.db.query("select id from profiles where nickname in ('Lou', 'Max', 'Zoé')")).rows;
   if (ids.length !== 3) throw new Error(`${ids.length} profils`);
   for (const { id } of ids) await fake.db.query("insert into push_subscriptions(user_id, endpoint, p256dh, auth) values ($1, $2, 'k', 'a')", [id, `https://push.example/${id}`]);
-  await seen(u1.page, 'Jouer en asynchrone');
+  await seen(u1.page, 'Jouer en Multi asynchrone');
   await shot(u1.page, '01-accueil-async');
-  await tap(u1.page, 'Jouer en asynchrone');
+  await tap(u1.page, 'Jouer en Multi asynchrone');
   await u1.page.waitForURL(/#\/game\//, T);
   await u1.page.locator('canvas[aria-label^="Zone de dessin"]').waitFor(T);
   if (await u1.page.getByText('On attend les dessinateurs').count()) throw new Error('un salon d\'attente est apparu');
@@ -130,7 +130,7 @@ await step('après l\'envoi: « Ta proposition est envoyée », la recherche con
   await seen(u1.page, SENT);
 });
 await step('deux autres joueurs appuient en même temps: ils rejoignent la partie qui a déjà un dessin, et dessinent aussitôt', async () => {
-  await Promise.all([u2, u3].map((p) => tap(p.page, 'Jouer en asynchrone')));
+  await Promise.all([u2, u3].map((p) => tap(p.page, 'Jouer en Multi asynchrone')));
   for (const p of [u2, u3]) await p.page.waitForURL(/#\/game\//, T);
   for (const p of [u2, u3]) await p.page.locator('canvas[aria-label^="Zone de dessin"]').waitFor(T);
   for (const p of [u2, u3]) if (p.page.url() !== gameUrl) throw new Error('un joueur n\'a pas rejoint la partie existante');
@@ -199,7 +199,7 @@ await step('options avancées: cachées par défaut; un autre réglage supprime 
   await tap(p, 'Options avancées');
   await p.getByLabel('Dessinateurs').selectOption('3');
   await shot(p, '08-options-avancees');
-  await tap(p, 'Jouer en asynchrone');
+  await tap(p, 'Jouer en Multi asynchrone');
   await p.waitForURL(/#\/game\//, T);
   await p.locator('canvas[aria-label^="Zone de dessin"]').waitFor(T);
   const rows = (await fake.db.query("select status, max_players, recruiting from impro_games where mode = 'async' order by created_at")).rows;

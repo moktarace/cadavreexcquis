@@ -18,6 +18,7 @@
     "db:migration-0007": "node scripts/check-migration-0007.mjs",
     "e2e:impro": "node scripts/e2e-impro.mjs",
     "e2e:impro-async": "node scripts/e2e-impro-async.mjs",
+    "e2e:solo": "node scripts/e2e-solo.mjs",
     "e2e:impro-display": "node scripts/e2e-impro-display.mjs",
     "perf:impro": "node scripts/perf-impro.mjs",
     "db:pg-bootstrap": "node scripts/pg-bootstrap.mjs",

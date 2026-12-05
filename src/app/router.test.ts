@@ -6,6 +6,11 @@ describe('routes de Cases Impro', () => {
     ['', { name: 'home' }],
     ['#/', { name: 'home' }],
     ['#/games', { name: 'games' }],
+    ['#/solo', { name: 'solo', cases: 4 }],
+    ['#/solo/6', { name: 'solo', cases: 6 }],
+    ['#/solo/16', { name: 'solo', cases: 16 }],
+    ['#/solo/5', { name: 'solo', cases: 4 }],
+    ['#/solo/abc', { name: 'solo', cases: 4 }],
     ['#/settings', { name: 'settings' }],
     ['#/admin', { name: 'admin' }],
     ['#/join/abc123', { name: 'join', token: 'abc123' }],
@@ -21,7 +26,7 @@ describe('routes de Cases Impro', () => {
   });
 
   it('chaque route a une adresse qui se relit à l’identique', () => {
-    const routes: Route[] = [{ name: 'home' }, { name: 'games' }, { name: 'settings' }, { name: 'admin' }, { name: 'join', token: 'a1' }, { name: 'game', id: 'g-2' }, { name: 'host', id: 'g_3' }, { name: 'display', token: 't4' }];
+    const routes: Route[] = [{ name: 'home' }, { name: 'games' }, { name: 'solo', cases: 4 }, { name: 'solo', cases: 8 }, { name: 'settings' }, { name: 'admin' }, { name: 'join', token: 'a1' }, { name: 'game', id: 'g-2' }, { name: 'host', id: 'g_3' }, { name: 'display', token: 't4' }];
     for (const r of routes) expect(parseHash(hrefOf(r))).toEqual(r);
   });
 });

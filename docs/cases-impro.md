@@ -1,6 +1,6 @@
 # Cases Impro — documentation technique
 
-Cases Impro est l'application entière, inspirée de 4コマ妖精DX: **Dessiner. Voter. Recommencer.** Tous les dessinateurs dessinent la prochaine case d'une BD en même temps, les propositions sont révélées ensemble, chacun vote (jamais pour soi), la plus votée devient la « case survivante ». Personne n'est éliminé, seules les cases le sont. Deux façons de jouer sur **le même moteur** : asynchrone immédiat (recherche automatique, délais de 12/24/48 h) et live (animateur, Discord ou vidéoprojecteur).
+Cases Impro est l'application entière, inspirée de 4コマ妖精DX: **Dessiner. Voter. Recommencer.** Tous les dessinateurs dessinent la prochaine case d'une BD en même temps, les propositions sont révélées ensemble, chacun vote (jamais pour soi), la plus votée devient la « case survivante ». Personne n'est éliminé, seules les cases le sont. Trois façons de jouer : **Solo** (face au Rédacteur en chef, hors ligne et sans compte, voir « Mode Solo »), **Multi asynchrone** (recherche automatique, délais de 12/24/48 h) et **Live** (animateur, Discord ou vidéoprojecteur), les deux derniers sur le même moteur serveur.
 
 Le chantier F a supprimé tout le reste (Cadavre Exquis, Survivor, laboratoire, tampons, récompenses) et reconstruit le backend sur une base vide : voir [reset-and-rebuild.md](reset-and-rebuild.md).
 
@@ -19,7 +19,7 @@ Le chantier F a supprimé tout le reste (Cadavre Exquis, Survivor, laboratoire, 
 | Écrans | `src/App.tsx` + `src/app/router.ts` (routes) ; `src/impro/` : `Play.tsx` (Jouer), `Games.tsx` (Mes parties), `Join.tsx`, `Player.tsx` (+ éditeur), `Host.tsx` (régie), `Display.tsx` (diffusion) ; `src/pages/` : Réglages, Administration, anciens liens |
 | Éditeur | `src/editor/` : stylo, gomme, palette, annuler/rétablir, pot, sélection/déplacement, Mimo, texte, décor, tactile et Apple Pencil |
 
-Routes : `#/` (Jouer), `#/games`, `#/settings`, `#/admin`, `#/join/<jeton>`, `#/game/<id>`, `#/host/<id>`, `#/display/<jeton>`. Les anciens `#/lab/cases-impro/...` sont redirigés ; les liens du jeu classique et de Survivor ouvrent un écran qui explique qu'ils n'existent plus.
+Routes : `#/` (Jouer), `#/solo[/cases]`, `#/games`, `#/settings`, `#/admin`, `#/join/<jeton>`, `#/game/<id>`, `#/host/<id>`, `#/display/<jeton>`. Les anciens `#/lab/cases-impro/...` sont redirigés ; les liens du jeu classique et de Survivor ouvrent un écran qui explique qu'ils n'existent plus.
 
 Le serveur est l'autorité. **Aucune table n'est lisible ni modifiable par un client** (RLS activée, aucune politique); tout passe par des RPC `SECURITY DEFINER` (`search_path` figé) qui lisent `auth.uid()`. Les vues sont construites par `impro_view`, filtrées par l'étape et par le rôle.
 
@@ -28,7 +28,7 @@ Le serveur est l'autorité. **Aucune table n'est lisible ni modifiable par un cl
 ```mermaid
 stateDiagram-v2
   [*] --> lobby
-  [*] --> drawing: async public (recrutement): « Jouer en asynchrone »
+  [*] --> drawing: async public (recrutement): « Jouer en Multi asynchrone »
   lobby --> drawing: lancement (live: animateur; async: places prises, ou 24 h avec ≥ 3 joueurs)
   lobby --> abandoned: annulation / trop peu de joueurs
   drawing --> reveal: live, animateur (≥ 2 propositions)
@@ -49,11 +49,33 @@ stateDiagram-v2
 
 Chaque transition est validée côté serveur (déclencheur `impro_games_guard`) et sérialisée par le verrou de la ligne de partie. En live, `impro_host_step(partie, étape attendue)` renvoie `STALE_STEP` si la vue de l'animateur est périmée (double clic, autre onglet): jamais d'étape sautée. Le minuteur du live borne les envois et les votes (3 s de marge) mais **ne change jamais d'étape seul**.
 
+## Mode Solo
+
+Aucune migration, aucune RPC, aucune table : le Solo n'utilise pas Supabase. Code dans `src/solo/` ; route `#/solo[/cases]` hors des fournisseurs qui interrogent le serveur (`App.tsx` n'ouvre pas de session anonyme sur cette route).
+
+| Fichier | Rôle |
+|---|---|
+| `config.ts` | Formats (cases, dessins, pile ou face, Jokers), centralisés |
+| `engine.ts` | Moteur pur, sans React ni réseau ni stockage : `draw_intro → [constraints → draw_a → draw_b → flip → verdict]* → draw_final → done` (ou `abandoned`). Chaque action renvoie un nouvel état ou lève `SoloError` (`ILLEGAL_PHASE`, `NO_JOKER`, `JOKER_ALREADY_USED`, `GAME_OVER`) |
+| `random.ts` | Générateur injectable (`Rng`), `crypto.getRandomValues` par défaut |
+| `constraints.ts` | Banque de 50 contraintes en 9 familles et tirage de deux contraintes distinctes |
+| `themes.ts` | Banque de thèmes `supabase/themes.json` embarquée dans l'application |
+| `drawing.ts` | Dessin validé en mémoire (PNG + adresse `blob:` révoquée à la libération) |
+| `SoloScreen.tsx`, `solo.css` | Écrans (réutilise l'éditeur partagé `EditorWorkspace`, `previewPng`, `sheetPng`) |
+
+**Garanties du moteur** : une proposition validée ne peut plus être modifiée ni remplacée ; la pièce ne se lance qu'après validation de A **et** B, une seule fois ; Pile = A, Face = B (`rng() < 0.5`) ; un Joker n'existe que si la partie en a (0, 1, 1, 2), un seul par verdict, il inverse le résultat sans nouveau tirage ; après confirmation du verdict la proposition perdante n'est plus référencée par l'état ; abandonner vide l'état.
+
+**Tirage des contraintes** : deux contraintes distinctes, de **familles différentes**, jamais proches (`CLASHES`), jamais déjà proposées dans la partie (28 contraintes pour 16 cases, sur 50), avec une famille différente de celle de la case précédente, et compatibles avec la progression narrative (`from` / `to` : pas de « nouveau personnage » tard, pas de retour d'un personnage à la case 2). Aucune notion de difficulté, d'encre ou de récompense.
+
+**Provenance des contraintes** : l'ancienne banque de Survivor (`src/survivor/constraints.ts`, commit `46596b5`) était la **traduction** française de la table « demandes déraisonnables de l'éditeur » (annexe 2 de *Manga Relay*). Le droit de réutiliser ces formulations n'étant pas établi, **elles n'ont pas été reprises** : les 50 consignes sont originales (seuls les principes d'improvisation narrative sont communs). Survivor n'est pas restauré.
+
+**Éphémère** : état en mémoire (`useState`/`useRef`), jamais sérialisé. Seules les préférences de l'éditeur existantes (`cl.editorPrefs.v1`, `cl.mimoHint.v1`) peuvent exister dans LocalStorage ; le Solo n'y écrit rien. L'abandon et la sortie de l'écran libèrent les dessins (`SoloDrawing.release`). Limites : un rechargement, une fermeture brutale ou la suspension du navigateur perdent la partie sans pouvoir toujours être interceptés (`beforeunload` n'est qu'une demande) ; le bouton Retour du navigateur demande confirmation via une entrée d'historique « sentinelle ».
+
 ## Jeu asynchrone immédiat (migration 0007)
 
 Principe : quand un joueur ouvre Cases Impro parce qu'il a envie de dessiner, il prend son stylet immédiatement ; c'est au jeu de gérer l'organisation de la partie.
 
-**Parcours** : Jouer → « Jouer en asynchrone » → l'éditeur s'ouvre (thème tiré au hasard, aucun réglage, aucun salon d'attente) → « Envoyer ma case » → « Ta proposition est envoyée ! On s'occupe de trouver les autres dessinateurs » (+ « Tu seras prévenu quand la partie avancera » seulement si les notifications sont actives sur l'appareil, sinon renvoi vers Mes parties) → **Dessiner encore** ou **Mes parties**. Les options avancées (cases, dessinateurs, délai) sont repliées ; la partie privée garde son lobby.
+**Parcours** : Jouer → « Jouer en Multi asynchrone » → l'éditeur s'ouvre (thème tiré au hasard, aucun réglage, aucun salon d'attente) → « Envoyer ma case » → « Ta proposition est envoyée ! On s'occupe de trouver les autres dessinateurs » (+ « Tu seras prévenu quand la partie avancera » seulement si les notifications sont actives sur l'appareil, sinon renvoi vers Mes parties) → **Dessiner encore** ou **Mes parties**. Les options avancées (cases, dessinateurs, délai) sont repliées ; la partie privée garde son lobby.
 
 **Moteur** : `impro_matchmake(p_total, p_max, p_hours)` (tous facultatifs, défauts de `impro_rules()`), sous verrou consultatif par configuration :
 1. si l'appelant a une partie en recrutement qu'il n'a pas encore publiée → on la lui rend (`searching`, aucun salon vide en plus) ; une partie vide ouverte avec une autre configuration est supprimée ;
@@ -142,7 +164,7 @@ Partie de 16 joueurs × 16 cases (256 propositions), PostgreSQL réel: `impro_po
 | Concurrence réelle | `npm run db:pg-bootstrap` (base de test vide) puis `npm run db:impro-concurrency` et `npm run db:core-concurrency` | envois, votes, échéances, clics de régie, purges, **recherches de partie simultanées** (9 joueurs → 4 + 4 + 1, jamais deux salons ni un joueur en double, publications simultanées de la table complète, fin de fenêtre concurrente, arrivées simultanées dans une partie en attente) ; limiteur, réservation des fichiers, file de notifications, regroupement |
 | Migration 0007 | `npm run db:migration-0007` | 0001–0006 avec des parties réelles (salon ouvert, privée, live), puis 0007 : rien de perdu ni modifié, parties existantes continues, droits |
 | Remise à zéro | `npm run db:reset-check` | répétition complète sur PostgreSQL réel de test (voir [reset-and-rebuild.md](reset-and-rebuild.md)) |
-| Navigateurs | `npm run e2e:product`, `e2e:impro`, `e2e:impro-async`, `e2e:impro-display`, `e2e:pages` | produit complet, anciens liens, session périmée, administration, parties live et asynchrone, exports, purge simulée, 16 joueurs × 16 cases, build sous `/<dépôt>/` et manifeste ; `PW_BROWSER=webkit` pour le moteur de Safari |
+| Navigateurs | `npm run e2e:product`, `e2e:impro`, `e2e:impro-async`, `e2e:solo`, `e2e:impro-display`, `e2e:pages` | produit complet, anciens liens, session périmée, administration, parties live et asynchrone, exports, purge simulée, 16 joueurs × 16 cases, build sous `/<dépôt>/` et manifeste ; `PW_BROWSER=webkit` pour le moteur de Safari |
 
 Les tests de navigateur utilisent la vraie application et le vrai SQL derrière un **faux** serveur HTTP (`scripts/e2e-server.mjs`). Ni Supabase, ni GoTrue, ni PostgREST, ni Storage réels ne sont testés. Playwright et PostgreSQL de test s'installent hors du dépôt (`PW_DIR`, base jetable).
 

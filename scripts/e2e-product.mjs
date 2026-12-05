@@ -46,10 +46,10 @@ const profiles = async () => (await fake.db.query('select id, nickname from prof
 
 await step('accueil: la promesse, les trois entrées, les actions rapides, aucune trace des anciens jeux', async () => {
   await page.goto(BASE);
-  await seen('Une application. Un jeu. Deux façons d’y jouer.');
+  await seen('Une application. Un jeu. Trois façons d’y jouer.');
   await seen('Dessiner. Voter. Recommencer.');
   for (const name of ['Jouer', 'Mes parties', 'Réglages']) await page.getByRole('link', { name }).first().waitFor(T);
-  for (const name of ['Jouer en asynchrone', 'Partie privée entre amis', 'Ouvrir une salle live', 'Rejoindre']) await page.getByRole('button', { name }).waitFor(T);
+  for (const name of ['Jouer en Solo', 'Jouer en Multi asynchrone', 'Partie privée entre amis', 'Ouvrir une salle live', 'Rejoindre']) await page.getByRole('button', { name }).waitFor(T);
   const text = await body();
   const old = text.match(/cadavre|survivor|tampon|encre|récompense|succès|laboratoire|boutique|arbitre/i);
   if (old) throw new Error(`mention d'un ancien produit: ${old[0]}`);
@@ -112,13 +112,13 @@ await step('base réinitialisée, application rechargée: nouvelle session et no
   const created = signups() - signupsBefore;
   if (created !== 1) throw new Error(`${created} comptes créés (1 attendu, pas de boucle)`);
   await page.goto(`${BASE}#/`);
-  await seen('Jouer en asynchrone');
+  await seen('Jouer en Multi asynchrone');
   await shot('04-apres-reinitialisation');
 });
 
 await step('base réinitialisée pendant que l\'application est ouverte: l\'action suivante repart sur un compte neuf', async () => {
   await page.goto(BASE);
-  await seen('Jouer en asynchrone');
+  await seen('Jouer en Multi asynchrone');
   const signupsBefore = signups();
   await fake.db.query('delete from auth.users');
   await page.getByRole('button', { name: 'Partie privée entre amis' }).click();

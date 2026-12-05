@@ -50,7 +50,7 @@ export function HostScreen({ id }: { id: string }) {
 
   if (view.mode === 'async') {
     return (
-      <PageFrame title="Partie asynchrone" tone="lavender" backHref="#/games">
+      <PageFrame title="Partie Multi asynchrone" tone="lavender" backHref="#/games">
         <p className="plain-text">Cette partie avance toute seule: pas de régie. Ouvre-la comme un joueur.</p>
         <div className="row-buttons"><ToyButton variant="primary" icon="play" onClick={() => go({ name: 'game', id: view.id })}>Ouvrir la partie</ToyButton></div>
       </PageFrame>
