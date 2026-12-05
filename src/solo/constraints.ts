@@ -6,13 +6,13 @@
  * établis, elles n'ont donc pas été reprises. Seuls les principes d'improvisation narrative sont communs (un personnage, un objet,
  * un secret, un obstacle…). Aucune difficulté, aucune récompense, aucune vérification: le joueur respecte volontairement la règle.
  */
-import type { Rng } from './random';
-import { pick } from './random';
+import { pick, type Rng } from './random';
 
 export type Family = 'personnage' | 'emotion' | 'evenement' | 'objet' | 'relation' | 'temporalite' | 'mise_en_scene' | 'rebondissement' | 'revelation';
 
 export interface Constraint {
   id: string;
+  /** Simple classement éditorial: le tirage n'en tient pas compte. */
   family: Family;
   text: string;
   /** Progression minimale dans l'histoire (0 = case 1, 1 = dernière case) à partir de laquelle elle a du sens. */
@@ -84,50 +84,19 @@ export const CONSTRAINTS: readonly Constraint[] = [
   c('message', 'revelation', 'Fais arriver un message mystérieux.'),
 ];
 
-/** Paires de familles différentes mais trop proches pour figurer dans une même case. */
-const CLASHES: ReadonlyArray<readonly [string, string]> = [
-  ['objet-mysterieux', 'message'],
-  ['obstacle', 'panne'],
-  ['obstacle', 'plan-rate'],
-  ['decision', 'mauvaise-idee'],
-  ['secret', 'identite'],
-  ['peur', 'poursuite'],
-  ['renversement', 'plan-rate'],
-];
-
-export const clashes = (a: string, b: string) => CLASHES.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
-
-export interface DrawHistory {
-  /** Identifiants déjà proposés dans cette partie. */
-  used: readonly string[];
-  /** Familles de la case précédente: on évite d'y revenir tout de suite. */
-  lastFamilies: readonly Family[];
-}
-
 /** Progression narrative d'une case intermédiaire: 0 = première case, 1 = dernière. */
 export const progressOf = (position: number, total: number) => (total <= 1 ? 0 : (position - 1) / (total - 1));
 
 const fits = (k: Constraint, progress: number) => (k.from === undefined || progress >= k.from) && (k.to === undefined || progress <= k.to);
 
 /**
- * Tire deux contraintes DISTINCTES pour la case `position` d'une BD de `total` cases, avant que le joueur ne dessine.
- * Priorité décroissante: jamais déjà proposées, familles différentes entre elles, familles différentes de la case précédente,
- * pas de contraintes proches. Si la banque ne le permet plus, les critères sont relâchés dans cet ordre (jamais l'identité des deux).
+ * Pioche AVEC remise entre les cases, SANS remise au sein d'une case: premier tirage équiprobable parmi les contraintes éligibles à
+ * cette progression, second tirage équiprobable parmi les mêmes sauf la première. Aucun historique, aucune pondération: une contrainte
+ * déjà vue peut revenir dès la case suivante, aussi souvent que le hasard le veut.
  */
-export function drawConstraints(rng: Rng, position: number, total: number, history: DrawHistory): readonly [Constraint, Constraint] {
-  const progress = progressOf(position, total);
-  const eligible = CONSTRAINTS.filter((k) => fits(k, progress));
-  const fresh = eligible.filter((k) => !history.used.includes(k.id));
-  const pool = fresh.length >= 2 ? fresh : eligible;
-  const newFamily = pool.filter((k) => !history.lastFamilies.includes(k.family));
-  const first = pick(rng, newFamily.length ? newFamily : pool);
-  const others = pool.filter((k) => k.id !== first.id);
-  const ranked = [
-    others.filter((k) => k.family !== first.family && !clashes(k.id, first.id) && !history.lastFamilies.includes(k.family)),
-    others.filter((k) => k.family !== first.family && !clashes(k.id, first.id)),
-    others.filter((k) => k.family !== first.family),
-    others,
-  ];
-  const second = pick(rng, ranked.find((list) => list.length)!);
+export function drawConstraints(rng: Rng, position: number, total: number): readonly [Constraint, Constraint] {
+  const eligible = CONSTRAINTS.filter((k) => fits(k, progressOf(position, total)));
+  const first = pick(rng, eligible);
+  const second = pick(rng, eligible.filter((k) => k.id !== first.id));
   return [first, second];
 }

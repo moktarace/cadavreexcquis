@@ -6,7 +6,7 @@
  * Étapes: draw_intro → [constraints → draw_a → draw_b → flip → verdict]* → draw_final → done (ou abandoned à tout moment).
  * Pile = proposition A, Face = proposition B.
  */
-import { drawConstraints, type Constraint, type Family } from './constraints';
+import { drawConstraints, type Constraint } from './constraints';
 import { soloFormat, type SoloFormat } from './config';
 import type { Rng } from './random';
 import { pickTheme } from './themes';
@@ -25,6 +25,8 @@ export class SoloError extends Error {
 /** Les deux propositions d'une case intermédiaire. */
 export interface SoloStep<D> {
   constraints: readonly [Constraint, Constraint];
+  /** Identifiants de ces contraintes déjà rencontrés plus tôt dans la partie (réplique du Rédacteur en chef seulement). */
+  repeated: readonly string[];
   pile: D | null;
   face: D | null;
   /** Résultat de la pièce, tiré une seule fois. */
@@ -47,8 +49,8 @@ export interface SoloGame<D> {
   /** Dessins validés depuis le début (et pile ou face lancés), pour la progression. */
   readonly drawings: number;
   readonly flips: number;
-  readonly usedConstraints: readonly string[];
-  readonly lastFamilies: readonly Family[];
+  /** Contraintes déjà rencontrées, en mémoire vive: sert à repérer les répétitions, n'influence jamais le tirage. */
+  readonly seen: readonly string[];
 }
 
 export const isOver = (g: Pick<SoloGame<unknown>, 'phase'>) => g.phase === 'done' || g.phase === 'abandoned';
@@ -65,8 +67,7 @@ export function newSoloGame<D>(cases: number, rng: Rng, theme?: string): SoloGam
     jokersLeft: format.jokers,
     drawings: 0,
     flips: 0,
-    usedConstraints: [],
-    lastFamilies: [],
+    seen: [],
   };
 }
 
@@ -78,13 +79,13 @@ function guard<D>(g: SoloGame<D>, ...allowed: SoloPhase[]): void {
 /** Prépare la case suivante: dernière case libre, ou deux contraintes différentes à présenter avant de dessiner. */
 function openCase<D>(g: SoloGame<D>, rng: Rng): SoloGame<D> {
   if (g.position >= g.format.cases) return { ...g, phase: 'draw_final', step: null };
-  const pair = drawConstraints(rng, g.position, g.format.cases, { used: g.usedConstraints, lastFamilies: g.lastFamilies });
+  const pair = drawConstraints(rng, g.position, g.format.cases);
+  const repeated = pair.map((k) => k.id).filter((id) => g.seen.includes(id));
   return {
     ...g,
     phase: 'constraints',
-    step: { constraints: pair, pile: null, face: null, flip: null, winner: null, jokerUsed: false },
-    usedConstraints: [...g.usedConstraints, pair[0].id, pair[1].id],
-    lastFamilies: [pair[0].family, pair[1].family],
+    step: { constraints: pair, repeated, pile: null, face: null, flip: null, winner: null, jokerUsed: false },
+    seen: [...g.seen, ...pair.map((k) => k.id)],
   };
 }
 
@@ -138,7 +139,7 @@ export function acceptVerdict<D>(g: SoloGame<D>, rng: Rng): SoloGame<D> {
 /** Abandon: la partie ne contient plus aucune donnée. */
 export function abandonGame<D>(g: SoloGame<D>): SoloGame<D> {
   if (isOver(g)) throw new SoloError('GAME_OVER');
-  return { ...g, theme: '', phase: 'abandoned', survivors: [], step: null, jokersLeft: 0, usedConstraints: [], lastFamilies: [] };
+  return { ...g, theme: '', phase: 'abandoned', survivors: [], step: null, jokersLeft: 0, seen: [] };
 }
 
 /** La BD finale, dans l'ordre narratif. */
@@ -165,5 +166,10 @@ export const CHIEF = {
   kept: 'C’est celle-ci qui reste. Débrouille-toi avec ça.',
   jokered: 'Un Joker ? Soit. Le verdict est inversé… et définitif.',
   last: 'Dernière case. Trouve-moi une bonne fin !',
+  /** Quand une contrainte déjà rencontrée revient. */
+  again: ['Encore cette contrainte ? Eh oui !', 'Je me répète, mais pas toi, j’espère.', 'Trouve-moi une autre idée cette fois.', 'La pioche a parlé. Débrouille-toi !', 'Voyons ce que tu vas en faire cette fois-ci.'] as const,
   done: 'Voilà une BD. Pas mal, pour quelqu’un qui travaille seul.',
 } as const;
+
+/** Réplique de répétition: choisie d'après la case, sans toucher au générateur aléatoire. */
+export const againLine = (position: number) => CHIEF.again[position % CHIEF.again.length]!;

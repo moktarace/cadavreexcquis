@@ -7,7 +7,7 @@ import { download, safeName, sheetPng } from '../impro/exports';
 import { ScreenHeader, ToyButton, ToyCard, ToyDialog } from '../ui';
 import { SoloDrawing } from './drawing';
 import {
-  CHIEF, SoloError, abandonGame, acceptVerdict, beginDrawing, canUseJoker, flipCoin, heldDrawings, isOver, letterOf, newSoloGame, sideLabel, spendJoker, submitDrawing,
+  CHIEF, SoloError, againLine, abandonGame, acceptVerdict, beginDrawing, canUseJoker, flipCoin, heldDrawings, isOver, letterOf, newSoloGame, sideLabel, spendJoker, submitDrawing,
   type Side, type SoloGame,
 } from './engine';
 import { systemRng } from './random';
@@ -164,7 +164,7 @@ function Constraints({ game, onBegin, onQuit }: { game: G; onBegin: () => void; 
   const last = game.position === game.format.cases - 1;
   return (
     <Frame title="Solo" subtitle={`Case ${game.position}/${game.format.cases} · ${game.theme}`} onQuit={onQuit}>
-      <Chief line={CHIEF.constraints} />
+      <Chief line={game.step!.repeated.length ? againLine(game.position) : CHIEF.constraints} />
       <div className="solo-versus">
         {([['pile', pile], ['face', face]] as const).map(([side, k]) => (
           <section key={side} className={`solo-card solo-card--${side}`} data-side={side}>

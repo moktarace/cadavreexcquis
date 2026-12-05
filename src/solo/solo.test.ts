@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { CONSTRAINTS, clashes, drawConstraints, progressOf, type Family } from './constraints';
+import { CONSTRAINTS, drawConstraints, progressOf, type Family } from './constraints';
 import { SOLO_FORMATS, describeFormat, soloFormat } from './config';
 import { SoloDrawing } from './drawing';
 import {
-  SoloError, abandonGame, acceptVerdict, beginDrawing, canUseJoker, finalComic, flipCoin, heldDrawings, isOver, newSoloGame, submitDrawing, spendJoker,
+  SoloError, CHIEF, abandonGame, acceptVerdict, againLine, beginDrawing, canUseJoker, finalComic, flipCoin, heldDrawings, isOver, newSoloGame, submitDrawing, spendJoker,
   type SoloGame, type SoloPhase,
 } from './engine';
 import { systemRng, type Rng } from './random';
@@ -301,62 +301,129 @@ describe('contraintes narratives', () => {
     }
   });
 
-  it('deux contraintes distinctes, de familles différentes, à chaque case de chaque format', () => {
+  const eligibleAt = (pos: number, total: number) => CONSTRAINTS.filter((k) => (k.from ?? 0) <= progressOf(pos, total) && (k.to ?? 1) >= progressOf(pos, total));
+
+  it('deux contraintes toujours différentes pour une même case, éligibles à la progression, dans chaque format', () => {
     for (const f of SOLO_FORMATS) {
-      for (let seed = 1; seed <= 40; seed++) {
+      for (let seed = 1; seed <= 60; seed++) {
         const rng = seeded(seed);
-        let used: string[] = [];
-        let last: Family[] = [];
         for (let pos = 2; pos < f.cases; pos++) {
-          const [a, b] = drawConstraints(rng, pos, f.cases, { used, lastFamilies: last });
+          const [a, b] = drawConstraints(rng, pos, f.cases);
           expect(a.id).not.toBe(b.id);
-          expect(a.family).not.toBe(b.family);
-          expect(clashes(a.id, b.id)).toBe(false);
-          const progress = progressOf(pos, f.cases);
-          for (const k of [a, b]) {
-            if (k.from !== undefined) expect(progress).toBeGreaterThanOrEqual(k.from);
-            if (k.to !== undefined) expect(progress).toBeLessThanOrEqual(k.to);
-          }
-          used = [...used, a.id, b.id];
-          last = [a.family, b.family];
+          const ids = eligibleAt(pos, f.cases).map((k) => k.id);
+          expect(ids).toContain(a.id);
+          expect(ids).toContain(b.id);
         }
       }
     }
+    // Même avec un générateur bloqué sur ses valeurs extrêmes, jamais deux fois la même.
+    for (const v of [0, 0.999999]) {
+      const [a, b] = drawConstraints(() => v, 3, 8);
+      expect(a.id).not.toBe(b.id);
+    }
   });
 
-  it('aucune répétition dans une partie, même de 16 cases (28 contraintes)', () => {
-    for (let seed = 1; seed <= 60; seed++) {
+  it('une contrainte peut réapparaître dès l\'étape suivante, sans limite', () => {
+    const rng = seq(0, 0, 0, 0);
+    const first = drawConstraints(rng, 2, 8);
+    const next = drawConstraints(rng, 3, 8);
+    expect(next.map((k) => k.id)).toEqual(first.map((k) => k.id));
+    // Dans une vraie partie: le tirage constant ramène les mêmes contraintes à chaque case tant qu'elles restent éligibles.
+    let g: G = newSoloGame<string>(16, () => 0, 'T');
+    g = draw(g, () => 0);
+    const seen: string[] = [];
+    while (g.phase === 'constraints') {
+      seen.push(...g.step!.constraints.map((k) => k.id));
+      g = beginDrawing(g); g = draw(g, () => 0); g = draw(g, () => 0); g = flipCoin(g, () => 0); g = acceptVerdict(g, () => 0);
+    }
+    expect(seen).toHaveLength(28);
+    expect(new Set(seen).size).toBeLessThan(10);
+    expect(seen.filter((id) => id === seen[0]).length).toBeGreaterThan(5);
+  });
+
+  it('une contrainte est tirée plusieurs fois au fil d\'une partie aléatoire', () => {
+    let games = 0;
+    for (let seed = 1; seed <= 200; seed++) {
       const rng = seeded(seed);
-      let g: G = newSoloGame<string>(16, rng, 'T');
+      let g: G = newSoloGame<string>(8, rng, 'T');
       g = draw(g, rng);
       const seen: string[] = [];
       while (g.phase === 'constraints') {
         seen.push(...g.step!.constraints.map((k) => k.id));
         g = beginDrawing(g); g = draw(g, rng); g = draw(g, rng); g = flipCoin(g, rng); g = acceptVerdict(g, rng);
       }
-      expect(seen).toHaveLength(28);
-      expect(new Set(seen).size).toBe(28);
+      if (new Set(seen).size < seen.length) games++;
     }
+    expect(games).toBeGreaterThan(40);
   });
 
-  it('évite la famille de la case précédente quand c\'est possible', () => {
-    let hits = 0;
-    let total = 0;
-    for (let seed = 1; seed <= 200; seed++) {
+  it('les parties de 16 cases ne peuvent pas épuiser la pioche: 14 cases, deux contraintes différentes à chacune', () => {
+    for (let seed = 1; seed <= 100; seed++) {
       const rng = seeded(seed);
-      const first = drawConstraints(rng, 2, 8, { used: [], lastFamilies: [] });
-      const second = drawConstraints(rng, 3, 8, { used: first.map((k) => k.id), lastFamilies: first.map((k) => k.family) });
-      total += 2;
-      hits += second.filter((k) => first.some((p) => p.family === k.family)).length;
+      let g: G = newSoloGame<string>(16, rng, 'T');
+      g = draw(g, rng);
+      let steps = 0;
+      while (g.phase === 'constraints') {
+        const [a, b] = g.step!.constraints;
+        expect(a.id).not.toBe(b.id);
+        steps++;
+        g = beginDrawing(g); g = draw(g, rng); g = draw(g, rng); g = flipCoin(g, rng); g = acceptVerdict(g, rng);
+      }
+      expect(steps).toBe(14);
+      expect(g.phase).toBe('draw_final');
+      expect(g.step).toBeNull();
     }
-    expect(hits).toBe(0);
-    expect(total).toBe(400);
   });
 
-  it('relâche les critères plutôt que de proposer deux fois la même contrainte', () => {
-    const everything = CONSTRAINTS.map((k) => k.id);
-    const [a, b] = drawConstraints(seeded(3), 3, 8, { used: everything, lastFamilies: [] });
-    expect(a.id).not.toBe(b.id);
+  it('les répétitions ne modifient pas les probabilités: aucune mémoire dans le tirage', () => {
+    const N = 60000;
+    const rng = seeded(2024);
+    const e2 = eligibleAt(2, 8);
+    const e3 = eligibleAt(3, 8);
+    const firstCount = new Map<string, number>();
+    let same = 0;
+    let secondOfFirst = 0;
+    for (let i = 0; i < N; i++) {
+      const [a, b] = drawConstraints(rng, 2, 8);
+      const [c] = drawConstraints(rng, 3, 8);
+      firstCount.set(a.id, (firstCount.get(a.id) ?? 0) + 1);
+      if (c.id === a.id) same++;
+      if (b.id === a.id) secondOfFirst++;
+    }
+    expect(secondOfFirst).toBe(0);
+    // Premier tirage équiprobable parmi les éligibles.
+    for (const k of e2) expect(Math.abs((firstCount.get(k.id) ?? 0) / N - 1 / e2.length)).toBeLessThan(0.008);
+    // La contrainte de la case précédente n'est ni favorisée ni défavorisée à la case suivante.
+    const both = e2.filter((k) => e3.some((x) => x.id === k.id)).length;
+    expect(Math.abs(same / N - both / (e2.length * e3.length))).toBeLessThan(0.004);
+  });
+
+  it('le second tirage exclut seulement le premier et reste équiprobable', () => {
+    const N = 60000;
+    const pool = eligibleAt(3, 8);
+    expect(pool.length).toBeGreaterThan(20);
+    const second = new Map<string, number>();
+    const rng2 = seeded(78);
+    for (let i = 0; i < N; i++) {
+      const id = drawConstraints(rng2, 3, 8)[1].id;
+      second.set(id, (second.get(id) ?? 0) + 1);
+    }
+    for (const k of pool) expect(Math.abs((second.get(k.id) ?? 0) / N - 1 / pool.length)).toBeLessThan(0.008);
+  });
+
+  it('le moteur signale les répétitions pour le Rédacteur en chef sans en tenir compte au tirage', () => {
+    const rng: Rng = () => 0;
+    let g: G = newSoloGame<string>(6, rng, 'T');
+    g = draw(g, rng);
+    expect(g.step!.repeated).toEqual([]);
+    const first = g.step!.constraints.map((k) => k.id);
+    g = beginDrawing(g); g = draw(g, rng); g = draw(g, rng); g = flipCoin(g, rng); g = acceptVerdict(g, rng);
+    expect(g.step!.constraints.map((k) => k.id)).toEqual(first);
+    expect(g.step!.repeated).toEqual(first);
+    const lines = new Set([2, 3, 4, 5, 6, 7].map(againLine));
+    expect(lines.size).toBe(CHIEF.again.length);
+    for (const l of lines) expect(CHIEF.again).toContain(l);
+    expect(abandonGame(g).seen).toEqual([]);
   });
 });
 
@@ -368,3 +435,4 @@ describe('thèmes locaux', () => {
     expect(pickTheme(seq(0), [])).toBe('Thème libre');
   });
 });
+

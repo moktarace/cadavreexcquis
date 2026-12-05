@@ -70,7 +70,7 @@ async function playGame(page, cases, { useJoker = false } = {}) {
   await validate(page, 'Valider ma case', 0);
   const flips = cases - 2;
   for (let i = 0; i < flips; i++) {
-    await seen(page, 'Je veux deux idées différentes');
+    await page.locator('.solo-card__rule').nth(1).waitFor(T);
     const rules = await page.locator('.solo-card__rule').allTextContents();
     if (rules.length !== 2 || rules[0] === rules[1]) throw new Error(`contraintes: ${rules}`);
     trace.push(['rules', rules]);
