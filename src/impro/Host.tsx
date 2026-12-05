@@ -6,7 +6,7 @@ import { cancelGame, fetchRules, hostStep, hostTimer, updateConfig } from './api
 import { ConfigForm, defaultLiveConfig, errorText, toPatch, type LiveConfig } from './forms';
 import { ExportPanel } from './ExportPanel';
 import { CopyButton, PlayerChips, ProposalCard, QrCode, Strip, Timer, basePath, useImproImages } from './parts';
-import { STEP_TITLES, deletionNotice, hostNext, improLink, phaseSummary } from './steps';
+import { COIN_TEXTS, STEP_TITLES, coinReason, deletionNotice, hostNext, improLink, phaseSummary } from './steps';
 import type { ImproResult, ImproRules } from './types';
 import { useImproGame } from './useGame';
 
@@ -78,6 +78,7 @@ export function HostScreen({ id }: { id: string }) {
   const needMore = inLobby && view.counts.players < view.min_players;
   const step = () => next && void run(() => hostStep(view.id, next.step, view.position));
   const props = view.proposals.filter((p) => p.position === view.position && p.label);
+  const currentCoin = view.cases.find((c) => c.position === view.position && c.coin);
 
   return (
     <PageFrame title="Régie" subtitle={`${view.theme ?? ''} · ${phaseSummary(view)}`} tone="lavender" backHref="#/games">
@@ -103,6 +104,9 @@ export function HostScreen({ id }: { id: string }) {
             <ToyButton variant="primary" size="xl" icon="check" disabled={busy || needMore} onClick={() => (next.confirm ? setConfirm('empty') : step())}>{busy ? 'Un instant…' : next.label}</ToyButton>
           </div>
         )}
+        {view.step === 'reveal' && view.counts.proposals === 2 && <p className="hint">Deux propositions seulement : pas de vote, la pièce décide (A = Pile, B = Face).</p>}
+        {view.coin_pending && <p className="hint">{COIN_TEXTS.tie} Le résultat reste caché jusqu'au lancer.</p>}
+        {view.step === 'result' && currentCoin && <p className="plain-text" role="status">{COIN_TEXTS.spoke} Proposition {currentCoin.label} : {coinReason(currentCoin.coin!)}</p>}
         {needMore && <p className="hint">Il faut au moins {view.min_players} dessinateurs pour lancer la partie ({view.counts.players} pour l’instant).</p>}
         {ended && <p className="plain-text">{deletionNotice(view.expires_at) ?? 'La partie est terminée.'}</p>}
       </ToyCard>

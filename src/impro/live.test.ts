@@ -103,10 +103,10 @@ describe('après la publication dans une partie en recrutement', () => {
   const v = (players: number, submitted: number, deadline: string | null = '2026-01-02T10:00:00Z') => ({ counts: { players, submitted, voted: 0, proposals: submitted }, max_players: 4, deadline_at: deadline });
 
   it('dit les faits, sans promettre de vote avec un seul dessin', () => {
-    expect(recruitingStatus(v(1, 1, null))).toContain('au moins deux dessins');
+    expect(recruitingStatus(v(1, 1, null))).toContain('la pièce désigne la case survivante');
     expect(recruitingStatus(v(1, 1))).toContain('1/4 dessinateurs, 1 dessin envoyé');
     expect(recruitingStatus(v(3, 2))).toContain('D’autres peuvent encore rejoindre');
-    expect(recruitingStatus(v(3, 2))).not.toContain('au moins deux dessins');
+    expect(recruitingStatus(v(3, 2))).not.toContain('la pièce désigne');
     expect(recruitingStatus(v(4, 3))).toContain('La table est complète (4/4)');
   });
 

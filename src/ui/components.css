@@ -293,3 +293,19 @@
 @media (min-width: 760px) { .admin-row { grid-template-columns: auto 160px minmax(0, 1fr); } .admin-row--report, .admin-row--compact { grid-template-columns: 160px minmax(0, 1fr); } }
 @keyframes confetti-fall { 0% { transform: translate(0, 0) rotate(0deg); opacity: 0; } 15% { opacity: 1; } 100% { transform: translate(var(--drift), 320px) rotate(180deg); opacity: 0; } }
 @keyframes unlock-pop { 0% { transform: scale(0.2) rotate(-12deg); opacity: 0; } 60% { transform: scale(1.18) rotate(4deg); opacity: 1; } 100% { transform: none; } }
+
+/* Pièce: un retournement court; l'état de repos montre le côté tiré, sans mouvement si l'utilisateur le demande. */
+.toy-coin { --rest: 0deg; --spin: 1800deg; display: block; width: 92px; height: 92px; margin: var(--space-3) auto; perspective: 500px; }
+.toy-coin[data-side='face'] { --rest: 180deg; --spin: 1980deg; }
+.toy-coin__disc { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; transform: rotateY(var(--rest)); }
+.toy-coin.is-flipping .toy-coin__disc { animation: toy-coin 1.2s cubic-bezier(0.3, 0.7, 0.4, 1) forwards; }
+.toy-coin__face { position: absolute; inset: 0; display: grid; place-items: center; border: 4px solid var(--ink); border-radius: 50%; background: var(--yellow); box-shadow: 0 4px 0 var(--yellow-deep); backface-visibility: hidden; color: var(--ink); font: 900 1.05rem var(--font-body); }
+.toy-coin__face--face { background: var(--pink); box-shadow: 0 4px 0 var(--pink-deep); transform: rotateY(180deg); }
+@keyframes toy-coin {
+  0% { transform: translateY(0) rotateY(0deg); }
+  50% { transform: translateY(-44px) rotateY(calc(var(--spin) / 2)); }
+  100% { transform: translateY(0) rotateY(var(--spin)); }
+}
+.toy-coin--small { width: 56px; height: 56px; margin: 0; }
+.toy-coin--small .toy-coin__face { border-width: 3px; font-size: 0.7rem; }
+@media (prefers-reduced-motion: reduce) { .toy-coin.is-flipping .toy-coin__disc { animation: none; } }

@@ -7,7 +7,18 @@ export type ImproStep = Exclude<ImproStatus, 'result'> | 'result_hidden' | 'resu
 export type ImproRole = 'host' | 'player' | 'display';
 /** Ce que l'interface propose à ce joueur maintenant. */
 export type ImproAction = 'draw' | 'vote' | 'wait' | 'watch' | 'done';
-export type ImproMethod = 'majority' | 'tiebreak' | 'sole' | 'fallback';
+/** `coin`: verdict à pile ou face (deux propositions, égalité, aucun vote). `tiebreak` et `fallback` ne subsistent que dans l'historique d'avant la migration 0008. */
+export type ImproMethod = 'majority' | 'coin' | 'tiebreak' | 'sole' | 'fallback';
+
+/**
+ * Pile ou face déjà décidé par le serveur: finalistes (lettres, dans l'ordre Pile = premier…), puis les lancers de chaque essai
+ * (0 = Pile, 1 = Face; un essai hors plage est rejeté et recommencé). Les clients rejouent ces lancers, ils n'en tirent jamais.
+ */
+export interface ImproCoin {
+  reason: 'two' | 'tie' | 'no_votes';
+  finalists: string[];
+  rounds: (0 | 1)[][];
+}
 export type ImproEndReason = 'completed' | 'cancelled' | 'inactive' | 'no_players' | 'not_enough_players';
 
 export interface ImproPlayer {
@@ -39,8 +50,10 @@ export interface ImproCase {
   label: string;
   image_path: string;
   author: string;
-  votes: number;
+  /** Nul quand aucun vote n'a eu lieu (deux propositions: la pièce décide). */
+  votes: number | null;
   method: ImproMethod;
+  coin: ImproCoin | null;
 }
 
 export interface ImproView {
@@ -87,6 +100,10 @@ export interface ImproView {
   expires_at: string | null;
   purged_at: string | null;
   ended_reason: ImproEndReason | null;
+  /** Début de l'étape en cours (serveur): sert à caler l'animation de la pièce entre régie, écran et joueurs. */
+  phase_at: string | null;
+  /** Live: une égalité attend d'être départagée (le verdict reste caché jusqu'à ce que la régie lance la pièce). */
+  coin_pending: boolean;
 }
 
 export interface ImproResult {

@@ -47,7 +47,7 @@ Le chronomètre ne change jamais d'étape tout seul: il bloque seulement les env
 
 - **Un joueur n'a pas fini**: ajoute du temps, ou passe à la suite; son dessin non envoyé est perdu (l'éditeur n'enregistre rien).
 - **Personne n'a dessiné**: la régie demande confirmation, la case est rejouée.
-- **Une seule proposition**: elle est retenue d'office. **Pas de vote**: la proposition A est retenue. **Égalité**: tirage au sort par le serveur.
+- **Une seule proposition**: elle est retenue d'office. **Deux propositions**: pas de vote, l'animateur lance la pièce (pile ou face). **Égalité ou aucun vote**: suite de pile ou face entre les finalistes, lancée par l'animateur.
 - **Un joueur se déconnecte ou recharge sa page**: il retrouve l'état réel de la partie; seul un dessin non envoyé est perdu.
 - **Tu recharges la régie**: elle retrouve la partie et l'étape en cours.
 - **Besoin d'arrêter**: « Interrompre la partie » (avec confirmation). Les dessins restent exportables.

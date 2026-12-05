@@ -45,14 +45,14 @@ export function creditsText(v: Pick<ImproView, 'theme' | 'cases' | 'proposals' |
   const lines = [`Cases Impro — « ${v.theme ?? 'sans thème'} »`, ''];
   if (v.cases.length) {
     lines.push('Cases retenues :');
-    for (const c of v.cases) lines.push(`  Case ${c.position} — ${c.author} (proposition ${c.label}, ${c.votes} voix)`);
+    for (const c of v.cases) lines.push(`  Case ${c.position} — ${c.author} (proposition ${c.label}${c.method === 'coin' ? ', à pile ou face' : c.votes === null ? '' : `, ${c.votes} voix`})`);
     lines.push('');
   }
   if (scope === 'all') {
     const others = v.proposals.filter((p) => p.label && !p.selected && p.author);
     if (others.length) {
       lines.push('Autres propositions :');
-      for (const p of others) lines.push(`  Case ${p.position} — proposition ${p.label} par ${p.author} (${p.votes ?? 0} voix)`);
+      for (const p of others) lines.push(`  Case ${p.position} — proposition ${p.label} par ${p.author} (${p.votes === null ? 'non retenue' : `${p.votes} voix`})`);
       lines.push('');
     }
   }

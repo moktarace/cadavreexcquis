@@ -1,4 +1,4 @@
-import type { ImproAction, ImproStep, ImproSummary, ImproView } from './types';
+import type { ImproAction, ImproCase, ImproCoin, ImproStep, ImproSummary, ImproView } from './types';
 
 /** Titre court de chaque étape, tel qu'affiché sur les écrans (joueur, régie, diffusion). */
 export const STEP_TITLES: Record<ImproStep, string> = {
@@ -31,7 +31,7 @@ export interface HostNext {
 }
 
 /** Prochaine action de la régie (live): celle que le bouton principal déclenche, ou null quand il n'y en a plus. */
-export function hostNext(v: Pick<ImproView, 'mode' | 'step' | 'position' | 'total_cases' | 'counts'>): HostNext | null {
+export function hostNext(v: Pick<ImproView, 'mode' | 'step' | 'position' | 'total_cases' | 'counts'> & Partial<Pick<ImproView, 'coin_pending'>>): HostNext | null {
   if (v.mode !== 'live') return null;
   switch (v.step) {
     case 'lobby':
@@ -39,11 +39,12 @@ export function hostNext(v: Pick<ImproView, 'mode' | 'step' | 'position' | 'tota
     case 'drawing':
       return { step: 'drawing', label: 'Voir les propositions', confirm: v.counts.submitted === 0 };
     case 'reveal':
-      return { step: 'reveal', label: 'Ouvrir les votes', confirm: false };
+      // Deux propositions: un vote serait forcément une égalité, la pièce décide.
+      return { step: 'reveal', label: v.counts.proposals === 2 ? 'Lancer la pièce' : 'Ouvrir les votes', confirm: false };
     case 'voting':
       return { step: 'voting', label: 'Clôturer les votes', confirm: false };
     case 'result_hidden':
-      return { step: 'result_hidden', label: 'Découvrir la case survivante', confirm: false };
+      return { step: 'result_hidden', label: v.coin_pending ? 'Lancer la pièce' : 'Découvrir la case survivante', confirm: false };
     case 'result':
       return { step: 'result', label: v.position >= v.total_cases ? 'Afficher la BD finale' : 'Case suivante', confirm: false };
     default:
@@ -102,6 +103,38 @@ export const KIND_TITLES: Record<GameKind, string> = {
   done: 'Terminées',
 };
 
+/** Textes communs du pile ou face (Solo, Multi asynchrone, Live). */
+export const COIN_TEXTS = {
+  heads: 'Pile ou face !',
+  deciding: 'La pièce va décider.',
+  spoke: 'La pièce a parlé !',
+  tie: 'Égalité ! Place au pile ou face.',
+  survivor: 'Voici la case survivante.',
+} as const;
+
+/** Durée d'un lancer à l'écran; la séquence entière dure autant de lancers que le serveur en a enregistré. */
+export const COIN_FLIP_MS = 1100;
+
+/** Tous les lancers dans l'ordre (essais rejetés compris): 0 = Pile, 1 = Face. */
+export const coinFlips = (coin: ImproCoin): (0 | 1)[] => coin.rounds.flat();
+export const coinDurationMs = (coin: ImproCoin) => coinFlips(coin).length * COIN_FLIP_MS;
+
+/** Pourquoi la pièce a décidé, dit en une phrase. */
+export function coinReason(coin: Pick<ImproCoin, 'reason' | 'finalists'>): string {
+  if (coin.reason === 'two') return 'Deux propositions seulement: pas de vote, la pièce décide.';
+  if (coin.reason === 'tie') return `Égalité entre ${coin.finalists.length} propositions: la pièce les a départagées.`;
+  return 'Aucun vote exprimé: la pièce a départagé les propositions.';
+}
+
+/** Complément affiché sous une case survivante: comment elle a été choisie. */
+export function methodNote(c: Pick<ImproCase, 'method' | 'coin' | 'votes'>): string {
+  if (c.method === 'coin' && c.coin) return ` · ${coinReason(c.coin)}`;
+  if (c.method === 'sole') return ' · seule proposition';
+  if (c.method === 'tiebreak') return ' · égalité départagée';
+  if (c.method === 'fallback') return ' · aucun vote: choisie par défaut';
+  return `${c.votes ? ` · ${c.votes} voix` : ''}`;
+}
+
 export type GameBucket = 'mine' | 'waiting' | 'done';
 
 export const BUCKET_TITLES: Record<GameBucket, string> = { mine: 'À toi de jouer', waiting: 'En attente des autres', done: 'Terminées' };
@@ -142,7 +175,7 @@ export function groupByKind(list: readonly ImproSummary[]): Record<GameKind, Imp
 export function recruitingStatus(v: Pick<ImproView, 'counts' | 'max_players' | 'deadline_at'>): string {
   const { players, submitted } = v.counts;
   const drawings = `${submitted} dessin${submitted > 1 ? 's' : ''} envoyé${submitted > 1 ? 's' : ''}`;
-  const need = submitted < 2 ? ' Il faut au moins deux dessins pour passer au vote: sinon la partie reste ouverte aux nouveaux dessinateurs.' : '';
+  const need = submitted < 2 ? ' Dès deux dessins, la pièce désigne la case survivante (à partir de trois, on vote); avec un seul, la partie reste ouverte aux nouveaux dessinateurs.' : '';
   if (players >= v.max_players) return `La table est complète (${players}/${v.max_players}): ${drawings}.${need}`;
   return `${players}/${v.max_players} dessinateurs, ${drawings}.${v.deadline_at ? ' D’autres peuvent encore rejoindre avant la fin du délai.' : ''}${need}`;
 }

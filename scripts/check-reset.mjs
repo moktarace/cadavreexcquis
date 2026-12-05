@@ -148,7 +148,7 @@ await check('base reconstruite: exactement le schéma attendu, aucun reste des a
   const legacyFns = (await q("select proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and (proname ~ 'survivor|weekly|contribution|sticker|reward|report|schedule_expiry|schedule_notifications|schedule_impro')")).map((r) => r.proname);
   if (legacyFns.length) throw new Error(legacyFns.join(','));
   const m = (await q('select name from public._app_migrations order by name')).map((r) => r.name);
-  if (m.length !== 7 || m[0] !== '0001_core.sql') throw new Error(m.join(','));
+  if (m.length !== 8 || m[0] !== '0001_core.sql') throw new Error(m.join(','));
   if ((await q('select count(*)::int n from auth.users'))[0].n !== 0) throw new Error('comptes restants');
   if ((await q('select count(*)::int n from public.profiles'))[0].n !== 0) throw new Error('profils restants');
   if ((await q("select count(*)::int n from cron.job where jobname like 'cl-%' or jobname like 'impro-%'"))[0].n !== 0) throw new Error('tâches restantes');

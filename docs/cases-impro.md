@@ -14,6 +14,7 @@ Le chantier F a supprimé tout le reste (Cadavre Exquis, Survivor, laboratoire, 
 | Notifications | `0005_notifications.sql` : abonnements, file, silence, regroupement |
 | Cycle de vie | `0006_lifecycle.sql` : purge, rappels, orphelins, maintenance, `schedule_jobs` |
 | Asynchrone immédiat | `0007_impro_async_instant.sql` : parties en recrutement (colonne `recruiting`), `impro_matchmake` réécrite, règles `recruit` |
+| Pile ou face | `0008_impro_coin.sql` : colonne `impro_results.coin`, `impro_rules` (défauts 3/2 et 4/2), `impro_resolve`, `impro_close_drawing`, `impro_host_step`, `impro_view` réécrites ; fonctions internes `impro_coin_bit`, `impro_coin_pick`, `impro_toss` |
 | Edge Functions | `supabase/functions/dispatch` (envoi Web Push), `supabase/functions/purge` (retrait des fichiers), logique testée dans `_shared/` |
 | Client | `src/impro/` : `api.ts` (RPC et Storage), `types.ts`, `steps.ts`, `useGame.ts`, `useGames.tsx`, `images.tsx`, `layout.ts`, `qr.ts`, `zip.ts`, `exports.ts` |
 | Écrans | `src/App.tsx` + `src/app/router.ts` (routes) ; `src/impro/` : `Play.tsx` (Jouer), `Games.tsx` (Mes parties), `Join.tsx`, `Player.tsx` (+ éditeur), `Host.tsx` (régie), `Display.tsx` (diffusion) ; `src/pages/` : Réglages, Administration, anciens liens |
@@ -32,12 +33,14 @@ stateDiagram-v2
   lobby --> drawing: lancement (live: animateur; async: places prises, ou 24 h avec ≥ 3 joueurs)
   lobby --> abandoned: annulation / trop peu de joueurs
   drawing --> reveal: live, animateur (≥ 2 propositions)
-  drawing --> voting: async, tous ont dessiné ou délai (recrutement: ≥ 2 dessins)
+  drawing --> voting: async, tous ont dessiné ou délai (≥ 3 propositions)
+  drawing --> result: async, exactement 2 propositions: la pièce est lancée par le serveur (pas de vote)
   drawing --> drawing: recrutement, un seul dessin à l'échéance: attente d'un deuxième dessinateur
   drawing --> result: une seule proposition (live)
   drawing --> drawing: aucune proposition (case rejouée)
-  reveal --> voting: live, animateur
-  voting --> result: live, animateur (scrutin clos, résultat caché)
+  reveal --> voting: live, animateur (≥ 3 propositions)
+  reveal --> result: live, « Lancer la pièce » (exactement 2 propositions)
+  voting --> result: live, animateur (scrutin clos, résultat caché; égalité: pièce en attente)
   voting --> drawing: async, case suivante automatique
   result --> drawing: live, « Case suivante »
   result --> finished: dernière case
@@ -100,6 +103,31 @@ Les parties privées (lobby), le live, l'éditeur, la suppression à 48 h et les
 
 **Migration** : `0007_impro_async_instant.sql` est incrémentale (une colonne, un index, des fonctions remplacées par `create or replace`, trois fonctions internes) : aucun `DROP`, aucune donnée modifiée ; vérifiée sur une base 0001–0006 contenant des parties réelles (`npm run db:migration-0007`). Elle n'est appliquée à aucun projet Supabase par le dépôt : voir « Mise en service ».
 
+## Pile ou face (migration 0008)
+
+**Sélection de la case survivante**, identique en Multi asynchrone et en Live, d'après les propositions **réellement reçues** (pas le nombre d'inscrits) :
+
+| Propositions | Résultat |
+|---|---|
+| 0 | Règles d'inactivité existantes (case rejouée, abandon après deux tours vides). |
+| 1 | Retenue d'office. En recrutement asynchrone, le premier dessin isolé continue d'attendre les autres. |
+| 2 | Pile ou face : A = Pile, B = Face, 50/50, sans vote. |
+| ≥ 3 | Vote. Plus votée = survivante ; égalité ou aucun vote = pièce entre les finalistes. |
+
+**Valeurs par défaut** (`impro_rules()`, source unique) : Multi asynchrone 4 cases, 3 dessinateurs (2 au minimum), 24 h ; recherche de partie sur 3 dessinateurs ; Live 4 cases, 4 dessinateurs (2 au minimum). Les parties existantes gardent leurs réglages. Le Solo n'est pas touché.
+
+**Équité** : `impro_coin_pick(ids, script)`. Pour *k* finalistes, chaque tentative lance *m* = ⌈log₂ *k*⌉ pièces lues comme un nombre binaire *v* ; si *v* ≥ *k* la tentative est rejetée et refaite (plafond 200, sinon exception `COIN_FAILURE` plutôt qu'un biais), sinon le gagnant est le finaliste numéro *v*. Chaque finaliste a exactement 1/*k* de chances, sans tournoi à élimination (qui avantagerait certaines positions). Les bits viennent de `gen_random_uuid()` (CSPRNG). Tous les tours, rejetés compris, sont enregistrés. `p_script` ne sert qu'aux tests (fonction fermée aux clients).
+
+**Stockage** : `impro_results.coin = {reason: 'two'|'tie'|'no_votes', finalists: [propositions dans l'ordre d'affichage], rounds: [[bits]…]}` ; le verdict garde `method = 'tiebreak'` en base (la contrainte `CHECK` existante n'est pas modifiée, aucun `DROP`) et `impro_view` expose `method = 'coin'` avec `coin.reason`, `coin.rounds`, `coin.finalists` (lettres). Avec la raison `two`, aucun nombre de voix n'est exposé. Les anciens `tiebreak` (sans `coin`) et `fallback` restent lisibles.
+
+**Live** : avec 2 propositions la régie voit « Lancer la pièce » à la place de « Ouvrir les votes » (`impro_open_voting` refuse alors avec `ILLEGAL_PHASE`) ; un seul clic lance toute la suite de pièces côté serveur (`impro_toss`), le résultat est identique pour l'écran de diffusion, la régie et les joueurs, le chronomètre ne lance jamais la pièce et un second clic est refusé (`STALE_STEP`). Après un vote à égalité, le résultat reste caché (`coin_pending`) jusqu'à « Lancer la pièce » (`result_hidden`). `phase_at` synchronise les animations des appareils.
+
+**Asynchrone** : quand la phase de dessin se termine avec exactement 2 propositions, le serveur lance la pièce tout de suite (aucune attente, aucun joueur connecté requis). Le joueur qui revient voit « La pièce a parlé ! » et la case survivante, et peut consulter les propositions écartées ; l'animation ne fait que rejouer le résultat stocké (« Revoir le lancer »). Aucune notification « À toi de voter » ni tâche de vote ne sont créées quand la pièce remplace le vote ; ne pas voter n'est jamais de l'inactivité.
+
+**Client** : composant partagé `src/ui/Coin.tsx` (le même qu'en Solo), `src/impro/CoinVerdict.tsx` (rejeu des lancers enregistrés, synchronisé sur `phase_at`), `prefers-reduced-motion` respecté, aucun son. Textes : « Pile ou face ! », « La pièce va décider. », « La pièce a parlé ! », « Égalité ! Place au pile ou face. », « Voici la case survivante. ».
+
+**Migration** : `0008_impro_coin.sql` est incrémentale (une colonne, fonctions remplacées par `create or replace`, trois fonctions internes) : aucun `DROP`, aucune donnée modifiée, vérifiée par `npm run db:migration-0008`. Elle n'est appliquée à aucun projet Supabase par le dépôt.
+
 ## API (RPC publiques)
 
 | Domaine | RPC |
@@ -121,14 +149,15 @@ Décisions prises sans spécification préalable (toutes centralisées dans `imp
 |---|---|
 | Aucune proposition | La case est rejouée avec un nouveau délai; deux tours vides de suite → partie abandonnée. Jamais de case vide. |
 | Une seule proposition | Retenue d'office (`sole`). |
-| Plusieurs propositions, aucun vote | La proposition A est retenue (`fallback`); l'ordre d'affichage est tiré une fois côté serveur. |
-| Égalité | Tirage au sort côté serveur parmi les premières (`tiebreak`), enregistré une seule fois. |
+| Exactement deux propositions | **Pas de vote** : pile ou face côté serveur (A = Pile, B = Face), même avec trois inscrits ou plus. |
+| Trois propositions ou plus | Vote inchangé (révélation simultanée, un vote définitif et secret, jamais pour soi, la plus votée l'emporte). |
+| Égalité (2, 3, 4 finalistes ou plus) ou aucun vote | Suite de pile ou face **entre les seuls finalistes**, exactement équitable (voir « Pile ou face »). L'ancienne règle « la proposition A est retenue » n'existe plus. |
 | Résultat | Calculé et enregistré une seule fois (clé primaire), jamais recalculé, identique à chaque rechargement. |
 | Joueur absent (async) | Deux tours de suite sans dessiner ni voter → écarté, il ne bloque plus personne. |
 | Joueur qui quitte | Ses dessins envoyés restent. Async: pas de retour. Live: retour possible tant qu'il reste de la place. |
 | Moins de 2 joueurs actifs (async) | Partie abandonnée. |
 | Inactivité | 7 jours sans activité → partie abandonnée. |
-| Lobby async (partie privée) | Lancement quand les places sont prises, ou après 24 h s'il y a ≥ 3 joueurs, sinon abandon. |
+| Lobby async (partie privée) | Lancement quand les places sont prises, ou après 24 h s'il y a ≥ 2 joueurs, sinon abandon. |
 | Partie async publique | Recrutement sans lobby : voir « Jeu asynchrone immédiat ». |
 | Animateur live | Peut dessiner (sans voix en plus) ou non; thème secret possible jusqu'au lancement. |
 | Délais async | Un seul délai par tour (12/24/48 h), commun à tous. **Pas de réservation exclusive ni de session de 45 min**: un éditeur ouvert ne bloque personne. |
@@ -159,15 +188,16 @@ Partie de 16 joueurs × 16 cases (256 propositions), PostgreSQL réel: `impro_po
 | Niveau | Commande | Contenu |
 |---|---|---|
 | Unitaires | `npm test` | routes et anciens liens, session (compte supprimé, hors connexion), appels serveur, QR, ZIP, exports, grilles, éditeur, Mimo, texte, décor, push, Edge (`_shared`), garde-fous de la remise à zéro |
-| SQL (PGlite) | `npm run db:check` | `check-core.mjs` (15 : inventaire du schéma, profils, administrateurs, limiteur, thèmes, notifications, file de fichiers, maintenance, planification, droits) et `check-impro.mjs` (74 : recrutement asynchrone, moteur, états, votes, secours, live, diffusion, stockage, cycle de vie, async, audit de sécurité) |
+| SQL (PGlite) | `npm run db:check` | `check-core.mjs` (15 : inventaire du schéma, profils, administrateurs, limiteur, thèmes, notifications, file de fichiers, maintenance, planification, droits) et `check-impro.mjs` (90 : recrutement asynchrone, moteur, états, votes, secours, live, diffusion, stockage, cycle de vie, async, audit de sécurité) |
 | SQL (PostgreSQL réel) | `CHECK_PG_URL=… IMPRO_TEST_DB_CONFIRM=oui-cest-une-base-de-test npm run db:check` | les mêmes contrôles sur un vrai serveur de test jetable (base `chk_<horodatage>` créée puis supprimée) |
 | Concurrence réelle | `npm run db:pg-bootstrap` (base de test vide) puis `npm run db:impro-concurrency` et `npm run db:core-concurrency` | envois, votes, échéances, clics de régie, purges, **recherches de partie simultanées** (9 joueurs → 4 + 4 + 1, jamais deux salons ni un joueur en double, publications simultanées de la table complète, fin de fenêtre concurrente, arrivées simultanées dans une partie en attente) ; limiteur, réservation des fichiers, file de notifications, regroupement |
 | Migration 0007 | `npm run db:migration-0007` | 0001–0006 avec des parties réelles (salon ouvert, privée, live), puis 0007 : rien de perdu ni modifié, parties existantes continues, droits |
+| Migration 0008 | `npm run db:migration-0008` | 0001–0007 avec des parties réelles, puis 0008 : données intactes, anciens verdicts `tiebreak`/`fallback` lisibles, partie à 2 propositions déjà en vote terminée par les voix, révélation live à 2 propositions → pièce, défauts 3/2 et 4/2 (anciennes parties inchangées), fonctions internes fermées |
 | Remise à zéro | `npm run db:reset-check` | répétition complète sur PostgreSQL réel de test (voir [reset-and-rebuild.md](reset-and-rebuild.md)) |
-| Navigateurs | `npm run e2e:product`, `e2e:impro`, `e2e:impro-async`, `e2e:solo`, `e2e:impro-display`, `e2e:pages` | produit complet, anciens liens, session périmée, administration, parties live et asynchrone, exports, purge simulée, 16 joueurs × 16 cases, build sous `/<dépôt>/` et manifeste ; `PW_BROWSER=webkit` pour le moteur de Safari |
+| Navigateurs | `npm run e2e:product`, `e2e:impro`, `e2e:impro-coin`, `e2e:impro-async`, `e2e:solo`, `e2e:impro-display`, `e2e:pages` | produit complet, anciens liens, session périmée, administration, parties live et asynchrone, pile ou face (régie, écran de diffusion et téléphones synchronisés, égalité, mouvement réduit), exports, purge simulée, 16 joueurs × 16 cases, build sous `/<dépôt>/` et manifeste ; `PW_BROWSER=webkit` pour le moteur de Safari |
 
 Les tests de navigateur utilisent la vraie application et le vrai SQL derrière un **faux** serveur HTTP (`scripts/e2e-server.mjs`). Ni Supabase, ni GoTrue, ni PostgREST, ni Storage réels ne sont testés. Playwright et PostgreSQL de test s'installent hors du dépôt (`PW_DIR`, base jetable).
 
 ## Mise en service
 
-Voir le README (« Supabase depuis une base vide ») pour un nouveau projet (les sept migrations, dans l'ordre), pour un projet **déjà en service** appliquer seulement `0007_impro_async_instant.sql` (éditeur SQL, ou `npm run db:apply` si les précédentes l'ont été par ce même script, qui ne rejoue que les migrations en attente) après sauvegarde, et [reset-and-rebuild.md](reset-and-rebuild.md) pour effacer un projet existant. En résumé : migrations (`npm run db:apply -- --seed`), Edge Functions `purge` et `dispatch`, `select public.schedule_jobs(...)`, `select public.grant_admin('<uuid>')`, puis `select public.enable_expiry_purge(true)` quand les suppressions doivent être effectives.
+Voir le README (« Supabase depuis une base vide ») pour un nouveau projet (les huit migrations, dans l'ordre), pour un projet **déjà en service** appliquer seulement `0008_impro_coin.sql` (après `0007` si elle manque) (éditeur SQL, ou `npm run db:apply` si les précédentes l'ont été par ce même script, qui ne rejoue que les migrations en attente) après sauvegarde, et [reset-and-rebuild.md](reset-and-rebuild.md) pour effacer un projet existant. En résumé : migrations (`npm run db:apply -- --seed`), Edge Functions `purge` et `dispatch`, `select public.schedule_jobs(...)`, `select public.grant_admin('<uuid>')`, puis `select public.enable_expiry_purge(true)` quand les suppressions doivent être effectives.

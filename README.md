@@ -2,7 +2,7 @@
 
 **Une application. Un jeu. Trois façons d'y jouer. Dessiner. Voter. Recommencer.**
 
-Cases Impro est une BD collective, inspirée de 4コマ妖精DX. À chaque case, tout le monde dessine une proposition dans le même thème (une image de 320 × 240, six couleurs), les propositions sont révélées ensemble, chacun vote pour sa préférée (jamais pour la sienne), et la plus votée devient la **case survivante** : la BD continue. Personne n'est éliminé, seules les cases le sont. À la fin, on exporte la BD ; les dessins sont ensuite supprimés pour de bon, 48 h après la fin de la partie.
+Cases Impro est une BD collective, inspirée de 4コマ妖精DX. À chaque case, tout le monde dessine une proposition dans le même thème (une image de 320 × 240, six couleurs), les propositions sont révélées ensemble, chacun vote pour sa préférée (jamais pour la sienne), et la plus votée devient la **case survivante** (avec seulement deux propositions, pas de vote inutile : un **pile ou face** désigne la case ; en cas d'égalité, la pièce départage aussi) : la BD continue. Personne n'est éliminé, seules les cases le sont. À la fin, on exporte la BD ; les dessins sont ensuite supprimés pour de bon, 48 h après la fin de la partie.
 
 Application web installable (PWA), React + TypeScript, backend Supabase (PostgreSQL, Auth anonyme, Storage privé, Edge Functions). Elle est publiée sur GitHub Pages : <https://moktarace.github.io/cadavreexcquis/> (le nom du dépôt est technique et ne change pas).
 
@@ -25,9 +25,9 @@ Application web installable (PWA), React + TypeScript, backend Supabase (Postgre
 Écran **Jouer**, carte « Multi asynchrone ».
 
 - **Jouer en Multi asynchrone** : un seul bouton, aucun réglage, aucun salon d'attente. Le serveur rejoint ou crée une partie publique « en recrutement » (thème tiré au hasard dans la banque) et l'éditeur s'ouvre aussitôt : quand on a envie de dessiner, on prend son stylet. C'est au jeu de trouver les autres dessinateurs, pas au joueur. Après l'envoi : « Ta proposition est envoyée ! », puis **Dessiner encore** (une autre partie) ou **Mes parties**. Deux joueurs simultanés ne créent jamais deux parties à moitié vides.
-- **Options avancées** (repliées par défaut) : nombre de cases, de dessinateurs, délai ; seules les parties aux réglages identiques sont réunies.
-- **Partie privée entre amis** : on envoie le lien d'invitation (salon d'attente, lancement quand les places sont prises ou à l'échéance avec au moins 3 joueurs).
-- Le délai de dessin (**12, 24 ou 48 h**, 24 h par défaut) ne démarre qu'à la publication du premier dessin ; on peut rejoindre tant qu'il garantit au nouveau venu au moins la moitié de sa durée. À la fin, avec **2 dessins ou plus** : révélation et vote avec ceux qui ont dessiné ; avec **un seul**, jamais de vote : la partie reste ouverte jusqu'à l'arrivée d'un deuxième dessinateur (voir [docs/cases-impro.md](docs/cases-impro.md#jeu-asynchrone-immédiat-migration-0007)). On dessine quand on veut, on ferme l'application, on revient plus tard : une notification prévient quand la partie avance (si elle est activée dans Réglages ; sinon l'écran le dit et renvoie vers **Mes parties**).
+- **Options avancées** (repliées par défaut) : nombre de cases (4 par défaut), de dessinateurs (3 par défaut, 2 au minimum), délai ; seules les parties aux réglages identiques sont réunies.
+- **Partie privée entre amis** : on envoie le lien d'invitation (salon d'attente, lancement quand les places sont prises ou à l'échéance avec au moins 2 joueurs).
+- Le délai de dessin (**12, 24 ou 48 h**, 24 h par défaut) ne démarre qu'à la publication du premier dessin ; on peut rejoindre tant qu'il garantit au nouveau venu au moins la moitié de sa durée. À la fin, avec **3 dessins ou plus** : révélation et vote avec ceux qui ont dessiné ; avec **exactement 2** : le serveur lance le pile ou face tout de suite, sans vote ni attente (on le découvre au retour : « La pièce a parlé ! ») ; avec **un seul**, jamais de vote : la partie reste ouverte jusqu'à l'arrivée d'un deuxième dessinateur (voir [docs/cases-impro.md](docs/cases-impro.md#jeu-asynchrone-immédiat-migration-0007)). On dessine quand on veut, on ferme l'application, on revient plus tard : une notification prévient quand la partie avance (si elle est activée dans Réglages ; sinon l'écran le dit et renvoie vers **Mes parties**).
 - Le tour avance seul quand tout le monde a joué ou quand le délai est écoulé. Un joueur qui ne joue pas deux tours de suite est écarté et ne bloque plus personne ; moins de deux joueurs actifs, ou sept jours sans activité : la partie est abandonnée.
 - Jusqu'à 6 parties Multi asynchrones en cours par joueur. **Mes parties** classe ce qui t'attend, ce qui attend les autres et les parties terminées.
 
@@ -35,7 +35,7 @@ Application web installable (PWA), React + TypeScript, backend Supabase (Postgre
 
 Écran **Jouer**, carte « Discord / Live » → **Ouvrir une salle live**.
 
-L'animateur ouvre une salle (thème libre ou au hasard, 2 à 16 cases, 2 à 16 dessinateurs, durées de dessin et de vote, « je dessine aussi », thème secret), invite avec un QR code ou un lien, et déroule chaque case avec **un seul bouton** : lancer, voir les propositions, ouvrir les votes, clore, dévoiler la case survivante, case suivante. Le chronomètre (pause, reprise, temps ajouté) borne les envois et les votes mais ne change jamais d'étape seul. L'**écran de diffusion** (lien séparé, sans aucune commande, 16:9) se partage dans Discord ou se projette.
+L'animateur ouvre une salle (thème libre ou au hasard, 2 à 16 cases (4 par défaut), 2 à 16 dessinateurs (4 par défaut), durées de dessin et de vote, « je dessine aussi », thème secret), invite avec un QR code ou un lien, et déroule chaque case avec **un seul bouton** : lancer, voir les propositions, ouvrir les votes (ou « Lancer la pièce » quand il n'y a que deux propositions), clore, dévoiler la case survivante, case suivante. Le chronomètre (pause, reprise, temps ajouté) borne les envois et les votes mais ne change jamais d'étape seul. L'**écran de diffusion** (lien séparé, sans aucune commande, 16:9) se partage dans Discord ou se projette.
 
 Aucun bot ni compte Discord : voir [la fiche d'animation d'une jam](docs/cases-impro-jam-discord.md).
 
@@ -83,7 +83,7 @@ Variables (voir `.env.example`) : `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABL
    npm run db:apply -- --seed
    ```
 
-   Sept migrations dans `supabase/migrations/` : `0001_core` (profils, administrateurs, limiteur d'appels), `0002_themes` (banque de thèmes), `0003_impro_engine` (moteur), `0004_storage` (bucket privé `impro`, politiques, file de suppression), `0005_notifications`, `0006_lifecycle` (purge, rappels, planification), `0007_impro_async_instant` (jeu asynchrone immédiat : incrémentale, à appliquer sur une base 0001–0006 existante sans rien perdre). Elles ne dépendent d'aucun ancien objet. `supabase/seed.sql` charge 212 thèmes (`supabase/themes.json`, régénérable par `npm run db:themes -- --seed`).
+   Huit migrations dans `supabase/migrations/` : `0001_core` (profils, administrateurs, limiteur d'appels), `0002_themes` (banque de thèmes), `0003_impro_engine` (moteur), `0004_storage` (bucket privé `impro`, politiques, file de suppression), `0005_notifications`, `0006_lifecycle` (purge, rappels, planification), `0007_impro_async_instant` (jeu asynchrone immédiat) et `0008_impro_coin` (pile ou face, défauts 3/2 et 4/2) : incrémentales, à appliquer sur une base existante sans rien perdre. Elles ne dépendent d'aucun ancien objet. `supabase/seed.sql` charge 212 thèmes (`supabase/themes.json`, régénérable par `npm run db:themes -- --seed`).
 3. Notifications et suppressions : voir les deux sections suivantes.
 4. Premier administrateur : ouvrir l'application, copier l'identifiant du compte (Réglages), puis dans l'éditeur SQL `select public.grant_admin('<uuid>');`. Aucun administrateur n'existe dans une base neuve.
 
@@ -133,11 +133,11 @@ Il n'y a plus de modération de dessins publics : les dessins sont privés à un
 | Niveau | Commande |
 | --- | --- |
 | Types et unitaires (321) | `npm run typecheck`, `npm test` |
-| SQL sur PGlite (15 + 68) | `npm run db:check` (`db:core`, `db:impro`) |
+| SQL sur PGlite (15 + 90) | `npm run db:check` (`db:core`, `db:impro`) |
 | SQL sur PostgreSQL réel de test | `CHECK_PG_URL=postgres://… IMPRO_TEST_DB_CONFIRM=oui-cest-une-base-de-test npm run db:check` |
 | Concurrence réelle (plusieurs connexions) | `npm run db:pg-bootstrap` (base de test **vide**) puis `npm run db:impro-concurrency`, `npm run db:core-concurrency` |
 | Remise à zéro (répétition sur base de test) | `CHECK_PG_URL=… IMPRO_TEST_DB_CONFIRM=… npm run db:reset-check` |
-| Navigateurs (Chromium ; `PW_BROWSER=webkit` pour le moteur de Safari) | `npm run e2e:product`, `e2e:impro`, `e2e:impro-async`, `e2e:impro-display`, `e2e:pages` |
+| Navigateurs (Chromium ; `PW_BROWSER=webkit` pour le moteur de Safari) | `npm run e2e:product`, `e2e:impro`, `e2e:impro-coin`, `e2e:impro-async`, `e2e:impro-display`, `e2e:pages` |
 
 Ce que ces tests prouvent, et pas plus : les tests SQL tournent sur le **vrai moteur PostgreSQL** (PGlite, puis un serveur PostgreSQL de test), mais avec un faux schéma `auth`/`storage` et sans PostgREST ; les tests de navigateur jouent la vraie application et le vrai SQL derrière un **faux serveur HTTP** (`scripts/e2e-server.mjs`). Aucun test ne touche un vrai Supabase, un vrai GoTrue, un vrai Storage, de vraies Edge Functions, ni de vrais appareils (installation, notifications push). Les tests qui ont besoin de Playwright ou d'un PostgreSQL de test les attendent hors du dépôt (`PW_DIR`, `CHECK_PG_URL`) ; les scripts de test de base refusent de tourner sans `IMPRO_TEST_DB_CONFIRM=oui-cest-une-base-de-test`.
 

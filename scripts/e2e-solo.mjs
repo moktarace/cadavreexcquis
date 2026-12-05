@@ -292,7 +292,7 @@ await step('mouvement réduit: la pièce révèle le résultat sans animation', 
   await validate(page, 'Valider Face', 2);
   await tap(page, 'Lancer la pièce');
   await page.locator('.solo-versus[data-winner="pile"], .solo-versus[data-winner="face"]').waitFor({ timeout: 800 });
-  const anim = await page.locator('.solo-coin__disc').evaluate((el) => getComputedStyle(el).animationName);
+  const anim = await page.locator('.toy-coin__disc').evaluate((el) => getComputedStyle(el).animationName);
   if (anim !== 'none') throw new Error(`animation ${anim}`);
 });
 

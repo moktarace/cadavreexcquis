@@ -74,7 +74,7 @@ describe('plan d’export', () => {
       prop({ id: '3', position: 2, label: 'A', author: null, votes: null, selected: null, image_path: 'a/g/3.png' }),
       prop({ id: '4', position: 2, label: null, mine: true, image_path: 'a/g/4.png' }),
     ],
-    cases: [{ position: 1, proposal_id: '1', label: 'B', image_path: 'a/g/1.png', author: 'Lou', votes: 2, method: 'majority' as const }],
+    cases: [{ position: 1, proposal_id: '1', label: 'B', image_path: 'a/g/1.png', author: 'Lou', votes: 2, method: 'majority' as const, coin: null }],
   };
 
   it('nomme chaque fichier par case, lettre, issue et auteur (seulement s’il est connu)', () => {

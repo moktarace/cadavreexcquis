@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { displayJoin } from './api';
 import { PlayerChips, ProposalCard, QrCode, Strip, Timer, basePath, useImproImages } from './parts';
 import { gridFit } from './layout';
-import { deletionNotice, improLink } from './steps';
+import { CoinGate } from './CoinVerdict';
+import { COIN_TEXTS, deletionNotice, improLink } from './steps';
 import type { ImproView } from './types';
 import { useImproGame } from './useGame';
 
@@ -113,7 +114,7 @@ function Stage({ view, offset, images }: { view: ImproView; offset: number; imag
             {props.map((p) => <ProposalCard key={p.id} p={{ ...p, mine: false }} images={images} big />)}
           </CardGrid>
           <footer className="imp-d-foot">
-            {view.step === 'reveal' && <span className="imp-d-prompt">Voici les propositions !</span>}
+            {view.step === 'reveal' && <span className="imp-d-prompt">{props.length === 2 ? `${COIN_TEXTS.heads} ${COIN_TEXTS.deciding}` : 'Voici les propositions !'}</span>}
             {view.step === 'voting' && (
               <>
                 <span className="imp-d-prompt">Votez depuis votre appareil</span>
@@ -121,20 +122,22 @@ function Stage({ view, offset, images }: { view: ImproView; offset: number; imag
                 <span className="imp-d-count"><strong>{view.counts.voted}/{view.counts.players}</strong> votes</span>
               </>
             )}
-            {view.step === 'result_hidden' && <span className="imp-d-prompt">Le vote est clos… suspense !</span>}
+            {view.step === 'result_hidden' && <span className="imp-d-prompt">{view.coin_pending ? COIN_TEXTS.tie : 'Le vote est clos… suspense !'}</span>}
           </footer>
         </div>
       );
     case 'result': {
       const winner = props.find((p) => p.selected);
       const others = props.filter((p) => !p.selected);
+      const current = view.cases.find((c) => c.position === view.position);
       return (
         <div className="imp-d-stage" key={`result-${view.position}`}>
           {header}
+          <CoinGate key={`${view.position}-${view.phase_at}`} coin={current?.coin ?? null} winner={current?.label ?? ''} phaseAt={view.phase_at} offset={offset} keep={false}>
           <div className="imp-d-result">
             {winner && (
               <div className="imp-d-winner">
-                <p className="imp-d-prompt">La case survivante</p>
+                <p className="imp-d-prompt">{current?.coin ? `${COIN_TEXTS.spoke} ${COIN_TEXTS.survivor}` : 'La case survivante'}</p>
                 <ProposalCard p={{ ...winner, mine: false }} images={images} big />
               </div>
             )}
@@ -142,6 +145,7 @@ function Stage({ view, offset, images }: { view: ImproView; offset: number; imag
               {others.map((p) => <ProposalCard key={p.id} p={{ ...p, mine: false }} images={images} />)}
             </CardGrid>
           </div>
+          </CoinGate>
           <Strip cases={view.cases} total={view.total_cases} next={null} images={images} fit={{ cols: view.total_cases, cw: Math.min(8.5, (93 - (view.total_cases - 1) * 0.8) / view.total_cases) }} className="imp-strip--foot" />
         </div>
       );

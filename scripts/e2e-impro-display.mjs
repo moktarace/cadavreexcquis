@@ -126,7 +126,8 @@ for (let pos = 1; pos <= 16; pos++) {
   }
   if (pos === 9) await capture('04-vote-10-sur-16', 'Votez depuis');
   await rpc(0, 'impro_host_step', [gid, 'voting']);
-  if (pos === 9) await capture('05-suspense', 'suspense');
+  // Vote circulaire à 16: égalité parfaite entre 16 finalistes, la pièce décide.
+  if (pos === 9) await capture('05-egalite-pile-ou-face', 'Égalité ! Place au pile ou face.');
   await rpc(0, 'impro_host_step', [gid, 'result_hidden']);
   if (pos === 9) await capture('06-resultat-1-gagnante-15-autres', 'La case survivante');
   await rpc(0, 'impro_host_step', [gid, 'result']);

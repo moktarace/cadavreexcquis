@@ -15,7 +15,7 @@ const check = async (name, fn) => { try { await fn(); results.push(`PASS ${name}
 const db = new PGlite();
 await db.exec(SHIM_SQL);
 const before = files.filter((f) => f < '0007');
-const after = files.filter((f) => f >= '0007');
+const after = files.filter((f) => f.startsWith('0007'));
 for (const f of before) await apply(db, f);
 await db.exec(GRANTS_SQL);
 

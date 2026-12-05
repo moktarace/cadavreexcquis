@@ -4,7 +4,7 @@ import { previewPng } from '../editor/export';
 import { EditorSession } from '../editor/session';
 import { EditorWorkspace } from '../editor/ui/EditorWorkspace';
 import { download, safeName, sheetPng } from '../impro/exports';
-import { ScreenHeader, ToyButton, ToyCard, ToyDialog } from '../ui';
+import { Coin, ScreenHeader, ToyButton, ToyCard, ToyDialog } from '../ui';
 import { SoloDrawing } from './drawing';
 import {
   CHIEF, SoloError, againLine, abandonGame, acceptVerdict, beginDrawing, canUseJoker, flipCoin, heldDrawings, isOver, letterOf, newSoloGame, sideLabel, spendJoker, submitDrawing,
@@ -184,18 +184,6 @@ function Constraints({ game, onBegin, onQuit }: { game: G; onBegin: () => void; 
         </>
       )}
     </Frame>
-  );
-}
-
-/** Pièce virtuelle: un mouvement court (aucun mouvement si l'utilisateur le demande), jamais bloquant. */
-function Coin({ side, flipping }: { side: Side; flipping: boolean }) {
-  return (
-    <div className={`solo-coin ${flipping ? 'is-flipping' : ''}`} data-side={side} role="img" aria-label={flipping ? 'La pièce tourne' : `La pièce montre ${sideLabel(side)}`}>
-      <div className="solo-coin__disc">
-        <span className="solo-coin__face">PILE</span>
-        <span className="solo-coin__face solo-coin__face--face">FACE</span>
-      </div>
-    </div>
   );
 }
 

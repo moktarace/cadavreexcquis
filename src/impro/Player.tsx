@@ -11,8 +11,9 @@ import { getStatus } from '../push/client';
 import { cancelGame, castVote, leaveGame, matchmake, startGame, submitProposal, uploadProposal } from './api';
 import { ExportPanel } from './ExportPanel';
 import { errorText } from './forms';
+import { CoinGate, CoinReplay } from './CoinVerdict';
 import { PlayerChips, ProposalCard, Strip, Timer, basePath, CopyButton, useImproImages } from './parts';
-import { ACTION_TEXTS, STEP_TITLES, followUpText, improLink, phaseSummary, recruitingStatus, type NotifState } from './steps';
+import { ACTION_TEXTS, COIN_TEXTS, STEP_TITLES, followUpText, improLink, methodNote, phaseSummary, recruitingStatus, type NotifState } from './steps';
 import type { ImproView } from './types';
 import { RoundsButton } from './Rounds';
 import { useImproGame } from './useGame';
@@ -215,9 +216,10 @@ function DrawWait({ view, images, offset, apply, onResume }: Ctx & { onResume: (
         <PlayerChips players={view.players} showDone />
       </ToyCard>
       {last && lastProposal && (
-        <ToyCard tone="green" title={`Case survivante n°${last.position}`} icon="star">
+        <ToyCard tone="green" title={last.coin ? `${COIN_TEXTS.spoke} Case survivante n°${last.position}` : `Case survivante n°${last.position}`} icon="star">
           <div className="imp-mine"><ProposalCard p={lastProposal} images={images} /></div>
-          <p className="hint">Par {last.author} · {last.votes} voix{last.method === 'tiebreak' ? ' · égalité départagée au sort' : last.method === 'sole' ? ' · seule proposition' : last.method === 'fallback' ? ' · aucun vote: choisie par défaut' : ''}</p>
+          <p className="hint">Par {last.author}{methodNote(last)}</p>
+          {last.coin && <CoinReplay coin={last.coin} winner={last.label} />}
         </ToyCard>
       )}
       <Strip cases={view.cases} total={view.total_cases} next={view.position} images={images} />
@@ -237,7 +239,7 @@ function Reveal({ view, images }: Ctx) {
   const props = view.proposals.filter((p) => p.position === view.position);
   return (
     <>
-      <p className="imp-lead">Découvre les propositions. {view.host} ouvrira bientôt les votes.</p>
+      <p className="imp-lead">{props.length === 2 ? `Découvre les deux propositions. Pas de vote : ${view.host} va lancer la pièce (A = Pile, B = Face).` : `Découvre les propositions. ${view.host} ouvrira bientôt les votes.`}</p>
       <div className="imp-grid">{props.map((p) => <ProposalCard key={p.id} p={p} images={images} />)}</div>
       <Strip cases={view.cases} total={view.total_cases} next={view.position} images={images} />
     </>
@@ -299,27 +301,28 @@ function Suspense({ view, images }: Ctx) {
   const props = view.proposals.filter((p) => p.position === view.position);
   return (
     <>
-      <p className="imp-lead">Le vote est clos. {view.host} va dévoiler la case survivante…</p>
+      <p className="imp-lead">{view.coin_pending ? `${COIN_TEXTS.tie} ${view.host} va lancer la pièce.` : `Le vote est clos. ${view.host} va dévoiler la case survivante…`}</p>
       <div className="imp-grid imp-grid--dim">{props.map((p) => <ProposalCard key={p.id} p={p} images={images} />)}</div>
     </>
   );
 }
 
-function Result({ view, images }: Ctx) {
+function Result({ view, images, offset }: Ctx) {
   const props = view.proposals.filter((p) => p.position === view.position);
   const winner = props.find((p) => p.selected);
+  const current = view.cases.find((c) => c.position === view.position);
   return (
-    <>
+    <CoinGate key={`${view.position}-${view.phase_at}`} coin={current?.coin ?? null} winner={current?.label ?? ''} phaseAt={view.phase_at} offset={offset}>
       {winner && (
         <ToyCard tone="green" title={`Case survivante : ${winner.label}`} icon="star">
           <ProposalCard p={winner} images={images} big />
-          <p className="plain-text">Dessinée par <strong>{winner.author}</strong> · {winner.votes} voix.</p>
+          <p className="plain-text">{current?.coin ? `${COIN_TEXTS.survivor} ` : ''}Dessinée par <strong>{winner.author}</strong>{current ? methodNote(current) : ''}.</p>
         </ToyCard>
       )}
       <h2 className="imp-title">Les autres propositions</h2>
       <div className="imp-grid">{props.filter((p) => !p.selected).map((p) => <ProposalCard key={p.id} p={p} images={images} />)}</div>
       <Strip cases={view.cases} total={view.total_cases} next={view.position < view.total_cases ? view.position + 1 : null} images={images} />
-    </>
+    </CoinGate>
   );
 }
 

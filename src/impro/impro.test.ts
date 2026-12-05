@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ACTION_TEXTS, STEP_TITLES, clock, deletionNotice, hostNext, improLink, phaseSummary, secondsLeft, serverOffset } from './steps';
+import { ACTION_TEXTS, COIN_FLIP_MS, COIN_TEXTS, STEP_TITLES, clock, coinDurationMs, coinFlips, coinReason, deletionNotice, hostNext, improLink, methodNote, phaseSummary, secondsLeft, serverOffset } from './steps';
 import { improPath, type ImproStep, type ImproView } from './types';
 
 const rpcMock = vi.fn();
@@ -48,6 +48,34 @@ describe('régie live', () => {
     expect(hostNext(live())?.confirm).toBe(false);
     expect(hostNext(live({ mode: 'async' }))).toBeNull();
     for (const step of ['finished', 'abandoned', 'expired'] as const) expect(hostNext(live({ step }))).toBeNull();
+  });
+});
+
+describe('pile ou face', () => {
+  const coin = { reason: 'tie' as const, finalists: ['A', 'C', 'D'], rounds: [[1, 1], [0, 1]] as (0 | 1)[][] };
+
+  it('la régie propose la pièce à deux propositions, le vote à trois ou plus, et lance la pièce pour départager une égalité', () => {
+    expect(hostNext(live({ step: 'reveal', counts: { players: 4, submitted: 2, voted: 0, proposals: 2 } }))?.label).toBe('Lancer la pièce');
+    for (const proposals of [3, 4, 8]) expect(hostNext(live({ step: 'reveal', counts: { players: 4, submitted: proposals, voted: 0, proposals } }))?.label).toBe('Ouvrir les votes');
+    expect(hostNext({ ...live({ step: 'result_hidden' }), coin_pending: true })?.label).toBe('Lancer la pièce');
+    expect(hostNext({ ...live({ step: 'result_hidden' }), coin_pending: false })?.label).toBe('Découvrir la case survivante');
+    // Même bouton, même étape serveur: le client ne choisit jamais le résultat.
+    expect(hostNext(live({ step: 'reveal', counts: { players: 3, submitted: 2, voted: 0, proposals: 2 } }))?.step).toBe('reveal');
+  });
+
+  it('les lancers à rejouer sont ceux du serveur, essais rejetés compris, avec une durée proportionnelle', () => {
+    expect(coinFlips(coin)).toEqual([1, 1, 0, 1]);
+    expect(coinDurationMs(coin)).toBe(4 * COIN_FLIP_MS);
+  });
+
+  it('dit pourquoi la pièce a décidé et remplace toute mention de tirage au sort', () => {
+    expect(coinReason({ reason: 'two', finalists: ['A', 'B'] })).toContain('pas de vote');
+    expect(coinReason(coin)).toContain('Égalité entre 3 propositions');
+    expect(coinReason({ reason: 'no_votes', finalists: ['A', 'B', 'C'] })).toContain('Aucun vote');
+    const notes = [methodNote({ method: 'coin', coin, votes: 1 }), methodNote({ method: 'tiebreak', coin: null, votes: 2 }), methodNote({ method: 'fallback', coin: null, votes: 0 }), methodNote({ method: 'majority', coin: null, votes: 3 }), methodNote({ method: 'sole', coin: null, votes: 0 })];
+    expect(notes.join(' ')).not.toMatch(/au sort|tirage/i);
+    expect(notes[3]).toBe(' · 3 voix');
+    expect(Object.values(COIN_TEXTS)).toEqual(['Pile ou face !', 'La pièce va décider.', 'La pièce a parlé !', 'Égalité ! Place au pile ou face.', 'Voici la case survivante.']);
   });
 });
 
