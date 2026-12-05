@@ -10,7 +10,7 @@ Application web installable (PWA), React + TypeScript, backend Supabase (Postgre
 
 ### Solo : affronte le Rédacteur en chef
 
-Écran **Jouer**, carte « Solo » → **Jouer en Solo** : une partie de 4 cases démarre aussitôt (aucun écran de réglage, aucun chronomètre, aucune difficulté). Le Rédacteur en chef et le hasard remplacent les autres dessinateurs, jamais la créativité du joueur.
+Écran **Jouer**, grande carte « Solo » (« Toi contre la pièce. ») : un appui lance une partie de 4 cases (roue dentée pour les formats longs). Pile est bleu, Face est orange, le Rédacteur en chef est une mascotte en pixel art (SVG, hors ligne) qui réagit à chaque moment de la partie ; la BD terminée (« C’est dans la boîte ! ») se garde en PNG, et quitter sans l’avoir gardée demande confirmation. Une partie de 4 cases démarre aussitôt (aucun écran de réglage, aucun chronomètre, aucune difficulté). Le Rédacteur en chef et le hasard remplacent les autres dessinateurs, jamais la créativité du joueur.
 
 - **Case 1** : thème tiré au hasard dans la banque embarquée, dessin libre, définitif une fois validé.
 - **Cases intermédiaires** : le Rédacteur en chef annonce **deux contraintes narratives différentes** avant que tu dessines. Tu dessines la **proposition A (Pile)** puis la **proposition B (Face)** à partir des mêmes cases survivantes ; chacune est définitive dès qu'elle est validée. Les deux s'affichent côte à côte et tu lances la **pièce** (50 / 50, un seul tirage, pas de relance) : la case survivante rejoint la BD, l'autre est supprimée.

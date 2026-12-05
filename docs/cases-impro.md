@@ -64,7 +64,8 @@ Aucune migration, aucune RPC, aucune table : le Solo n'utilise pas Supabase. Cod
 | `constraints.ts` | Banque de 50 contraintes en 9 familles et tirage de deux contraintes distinctes |
 | `themes.ts` | Banque de thèmes `supabase/themes.json` embarquée dans l'application |
 | `drawing.ts` | Dessin validé en mémoire (PNG + adresse `blob:` révoquée à la libération) |
-| `SoloScreen.tsx`, `solo.css` | Écrans (réutilise l'éditeur partagé `EditorWorkspace`, `previewPng`, `sheetPng`) |
+| `SoloScreen.tsx`, `solo.css` | Écrans (réutilise l'éditeur partagé `EditorWorkspace`, `previewPng`, `sheetPng`) : cartes de contraintes, progression de la BD, verdict, Jokers, fin « C'est dans la boîte ! ». Styles limités à `.solo` |
+| `art.tsx` | Pixel art SVG : le Rédacteur en chef (5 expressions), une icône par famille de contrainte, petites scènes de l'accueil |
 
 **Garanties du moteur** : une proposition validée ne peut plus être modifiée ni remplacée ; la pièce ne se lance qu'après validation de A **et** B, une seule fois ; Pile = A, Face = B (`rng() < 0.5`) ; un Joker n'existe que si la partie en a (0, 1, 1, 2), un seul par verdict, il inverse le résultat sans nouveau tirage ; après confirmation du verdict la proposition perdante n'est plus référencée par l'état ; abandonner vide l'état.
 

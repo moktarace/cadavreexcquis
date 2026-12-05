@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { go, hrefOf } from '../app/router';
-import { PageFrame } from '../ui/Page';
-import { ToyButton, ToyCard } from '../ui';
+import { PixelIcon, ScreenHeader, ToyButton } from '../ui';
+import { ChiefPortrait, SceneArt } from '../solo/art';
 import { DEFAULT_SOLO_CASES, SOLO_FORMATS, describeFormat } from '../solo/config';
 import { createGame, fetchRules, matchmake } from './api';
 import { AsyncOptions, ConfigForm, defaultAsyncConfig, defaultLiveConfig, errorText, toPatch, tokenFromInput, type AsyncConfig, type LiveConfig } from './forms';
@@ -9,11 +9,11 @@ import { GameRow } from './Games';
 import { groupGames } from './steps';
 import type { ImproResult, ImproRules } from './types';
 import { useGames } from './useGames';
+import './home.css';
 
 /**
- * Accueil de Cases Impro. Une application, un jeu, trois façons d'y jouer: seul face au Rédacteur en chef (Solo, sans compte ni
- * serveur), avec les autres chacun à son rythme (Multi asynchrone), ou tous ensemble sur Discord ou devant un écran (Live).
- * Les actions rapides viennent d'abord: ce qui m'attend, puis les trois modes, puis rejoindre des amis.
+ * Accueil de Cases Impro: un menu de jeu. Solo et Multi asynchrone sont deux grandes cartes qui lancent la partie tout de suite
+ * (aucun écran de réglage); les réglages se cachent derrière une roue dentée. Le Live garde son entrée et son parcours.
  */
 export function PlayScreen() {
   const [rules, setRules] = useState<ImproRules | null>(null);
@@ -26,6 +26,7 @@ export function PlayScreen() {
   const [advanced, setAdvanced] = useState(false);
   const [soloOptions, setSoloOptions] = useState(false);
   const [soloCases, setSoloCases] = useState(DEFAULT_SOLO_CASES);
+  const [joinOpen, setJoinOpen] = useState(false);
   const [link, setLink] = useState('');
   const [error, setError] = useState<string | null>(null);
 
@@ -45,16 +46,16 @@ export function PlayScreen() {
       setBusy(false);
     }
   };
-  // « Jouer en Multi asynchrone » n'a pas besoin de réglages: le serveur choisit la partie, le thème et les durées par défaut.
+  // « Multi asynchrone » n'a besoin d'aucun réglage: le serveur choisit la partie, le thème et les durées par défaut.
   // Les options avancées ne sont envoyées que si le joueur les a ouvertes.
   const startAsync = async (kind: 'find' | 'private') => {
-    if (!asyncCfg) return;
+    if (kind === 'private' && !asyncCfg) return;
     setAsyncBusy(kind);
     setError(null);
     try {
       const r: ImproResult = kind === 'find'
-        ? await matchmake(advanced ? { totalCases: asyncCfg.totalCases, maxPlayers: asyncCfg.maxPlayers, hours: asyncCfg.hours } : {})
-        : await createGame({ mode: 'async', visibility: 'invite', totalCases: asyncCfg.totalCases, maxPlayers: asyncCfg.maxPlayers, drawSeconds: asyncCfg.hours * 3600, voteSeconds: asyncCfg.hours * 3600 });
+        ? await matchmake(advanced && asyncCfg ? { totalCases: asyncCfg.totalCases, maxPlayers: asyncCfg.maxPlayers, hours: asyncCfg.hours } : {})
+        : await createGame({ mode: 'async', visibility: 'invite', totalCases: asyncCfg!.totalCases, maxPlayers: asyncCfg!.maxPlayers, drawSeconds: asyncCfg!.hours * 3600, voteSeconds: asyncCfg!.hours * 3600 });
       go({ name: 'game', id: r.game.id });
     } catch (e) {
       setError(errorText(e));
@@ -65,83 +66,106 @@ export function PlayScreen() {
   const grouped = games ? groupGames(games) : null;
   const waiting = grouped?.waiting.length ?? 0;
   const token = tokenFromInput(link);
+  const startSolo = () => go({ name: 'solo', cases: soloOptions ? soloCases : DEFAULT_SOLO_CASES });
 
   return (
-    <PageFrame title="Cases Impro" subtitle="Dessiner. Voter. Recommencer." tone="lavender">
-      <p className="imp-lead">Une application. Un jeu. Trois façons d’y jouer.</p>
-
-      {grouped && grouped.mine.length > 0 && (
-        <ToyCard tone="yellow" title="À toi de jouer" icon="pencil">
-          <ul className="imp-games">{grouped.mine.slice(0, 3).map((g) => <GameRow key={g.id} g={g} bucket="mine" />)}</ul>
-          {(grouped.mine.length > 3 || waiting > 0) && <p className="hint"><a href={hrefOf({ name: 'games' })}>Voir toutes mes parties{waiting > 0 ? ` (${waiting} en attente des autres)` : ''}</a></p>}
-        </ToyCard>
-      )}
-      {grouped && grouped.mine.length === 0 && waiting > 0 && (
-        <p className="imp-notice" role="status">Rien à faire pour l’instant : {waiting} partie{waiting > 1 ? 's' : ''} en attente des autres. <a href={hrefOf({ name: 'games' })}>Mes parties</a></p>
-      )}
-
-      <ToyCard tone="yellow" title="Solo : affronte le Rédacteur en chef" icon="pencil">
-        <p className="plain-text">Deux idées à dessiner, une pièce qui tranche, une seule case survivante. Sans compte, sans connexion, sans chronomètre : rien n’est conservé quand tu quittes.</p>
-        <div className="row-buttons">
-          <ToyButton variant="primary" size="l" icon="pencil" onClick={() => go({ name: 'solo', cases: soloOptions ? soloCases : DEFAULT_SOLO_CASES })}>Jouer en Solo</ToyButton>
-        </div>
-        <div className="row-buttons">
-          <ToyButton variant="ghost" size="s" aria-expanded={soloOptions} onClick={() => setSoloOptions((o) => !o)}>{soloOptions ? 'Masquer les options avancées du Solo' : 'Options avancées du Solo'}</ToyButton>
-        </div>
-        {soloOptions && (
-          <label className="imp-field">
-            <span>Format de la BD</span>
-            <select value={soloCases} onChange={(e) => setSoloCases(Number(e.target.value))}>
-              {SOLO_FORMATS.map((f) => <option key={f.cases} value={f.cases}>{describeFormat(f)}</option>)}
-            </select>
-          </label>
+    <>
+      <ScreenHeader title="CASES IMPRO" subtitle="Dessine. Improvise. Recommence." tone="lavender" />
+      <div className="screen hm">
+        {grouped && grouped.mine.length > 0 && (
+          <section className="hm-todo" aria-label="À toi de jouer">
+            <h2 className="hm-todo__title"><PixelIcon name="pencil" size={20} /> À toi de jouer</h2>
+            <ul className="imp-games">{grouped.mine.slice(0, 2).map((g) => <GameRow key={g.id} g={g} bucket="mine" />)}</ul>
+            {(grouped.mine.length > 2 || waiting > 0) && <p className="hint"><a href={hrefOf({ name: 'games' })}>Toutes mes parties{waiting > 0 ? ` (${waiting} en attente)` : ''}</a></p>}
+          </section>
         )}
-      </ToyCard>
 
-      <ToyCard tone="plain" title="Multi asynchrone : à ton rythme" icon="clock">
-        <p className="plain-text">Dessine avec les autres, chacun à son rythme : le jeu s’occupe de trouver les autres dessinateurs. Ferme l’application quand tu veux, on te prévient quand la partie avance.</p>
-        <div className="row-buttons">
-          <ToyButton variant="primary" size="l" icon="pencil" disabled={!!asyncBusy} onClick={() => void startAsync('find')}>{asyncBusy === 'find' ? 'Ouverture…' : 'Jouer en Multi asynchrone'}</ToyButton>
-        </div>
-        <div className="row-buttons">
-          <ToyButton variant="ghost" size="s" disabled={!!asyncBusy} aria-expanded={advanced} onClick={() => setAdvanced((a) => !a)}>{advanced ? 'Masquer les options avancées' : 'Options avancées'}</ToyButton>
-        </div>
-        {advanced && rules && asyncCfg && (
-          <>
-            <AsyncOptions rules={rules} value={asyncCfg} onChange={setAsyncCfg} disabled={!!asyncBusy} />
-            <p className="hint">Ces réglages valent pour « Jouer en Multi asynchrone » comme pour une partie privée. Seules les parties aux réglages identiques sont réunies.</p>
-          </>
-        )}
-        <div className="row-buttons">
-          <ToyButton variant="soft" size="s" icon="share" disabled={!asyncCfg || !!asyncBusy} onClick={() => void startAsync('private')}>{asyncBusy === 'private' ? 'Création…' : 'Partie privée entre amis'}</ToyButton>
-        </div>
-      </ToyCard>
-
-      <ToyCard tone="plain" title="Discord / Live : tous ensemble" icon="pencil">
-        <p className="plain-text">Joue ensemble en temps réel : tout le monde dessine la même case en même temps, on découvre les dessins, on vote, et la BD continue. Idéal pour une jam sur Discord ou devant un vidéoprojecteur.</p>
-        {creating && rules && config ? (
-          <>
-            <ConfigForm rules={rules} value={config} onChange={setConfig} disabled={busy} />
-            <div className="row-buttons">
-              <ToyButton variant="primary" icon="check" disabled={busy} onClick={() => void createLive()}>{busy ? 'Création…' : 'Créer la salle'}</ToyButton>
-              <ToyButton variant="ghost" disabled={busy} onClick={() => setCreating(false)}>Annuler</ToyButton>
+        <div className="hm-card hm-card--solo">
+          <button type="button" className="hm-card__main" aria-label="Jouer en Solo" onClick={startSolo}>
+            <ChiefPortrait mood="stern" size={92} />
+            <span className="hm-card__text">
+              <strong className="hm-card__title">Solo</strong>
+              <span className="hm-card__tag">Toi contre la pièce.</span>
+              <span className="hm-card__faces" aria-hidden="true"><span className="hm-face hm-face--pile">Pile</span><span className="hm-face hm-face--face">Face</span></span>
+            </span>
+            <span className="hm-go" aria-hidden="true"><PixelIcon name="play" size={20} /> Jouer</span>
+          </button>
+          <button type="button" className="hm-gear" aria-expanded={soloOptions} aria-label={soloOptions ? 'Masquer les options avancées du Solo' : 'Options avancées du Solo'} onClick={() => setSoloOptions((o) => !o)}>
+            <PixelIcon name="gear" size={22} />
+          </button>
+          {soloOptions && (
+            <div className="hm-card__panel">
+              <label className="imp-field">
+                <span>Format de la BD</span>
+                <select value={soloCases} onChange={(e) => setSoloCases(Number(e.target.value))}>
+                  {SOLO_FORMATS.map((f) => <option key={f.cases} value={f.cases}>{describeFormat(f)}</option>)}
+                </select>
+              </label>
             </div>
-          </>
-        ) : (
-          <div className="row-buttons">
-            <ToyButton variant="primary" icon="plus" disabled={!rules} onClick={() => setCreating(true)}>Ouvrir une salle live</ToyButton>
+          )}
+        </div>
+
+        <div className="hm-card hm-card--async">
+          <button type="button" className="hm-card__main" aria-label="Jouer en Multi asynchrone" disabled={!!asyncBusy} onClick={() => void startAsync('find')}>
+            <span className="hm-scenes" aria-hidden="true"><SceneArt scene="house" size={56} /><SceneArt scene="sun" size={56} /><SceneArt scene="moon" size={56} /></span>
+            <span className="hm-card__text">
+              <strong className="hm-card__title">Multi asynchrone</strong>
+              <span className="hm-card__tag">Ensemble, chacun à son rythme.</span>
+            </span>
+            <span className="hm-go" aria-hidden="true">{asyncBusy === 'find' ? 'Ouverture…' : <><PixelIcon name="play" size={20} /> Jouer</>}</span>
+          </button>
+          <button type="button" className="hm-gear" disabled={!!asyncBusy || !rules} aria-expanded={advanced} aria-label={advanced ? 'Masquer les options avancées' : 'Options avancées'} onClick={() => setAdvanced((a) => !a)}>
+            <PixelIcon name="gear" size={22} />
+          </button>
+          {advanced && rules && asyncCfg && (
+            <div className="hm-card__panel">
+              <AsyncOptions rules={rules} value={asyncCfg} onChange={setAsyncCfg} disabled={!!asyncBusy} />
+              <p className="hint">Ces réglages valent pour la recherche de partie comme pour une partie privée. Seules les parties aux réglages identiques sont réunies.</p>
+            </div>
+          )}
+        </div>
+
+        <section className="hm-live" aria-label="Discord / Live">
+          <div className="hm-live__head">
+            <PixelIcon name="share" size={24} />
+            <div>
+              <h2>Discord / Live</h2>
+              <p>Tous ensemble, en direct : sur Discord ou devant un écran.</p>
+            </div>
+          </div>
+          {creating && rules && config ? (
+            <>
+              <ConfigForm rules={rules} value={config} onChange={setConfig} disabled={busy} />
+              <div className="row-buttons">
+                <ToyButton variant="primary" icon="check" disabled={busy} onClick={() => void createLive()}>{busy ? 'Création…' : 'Créer la salle'}</ToyButton>
+                <ToyButton variant="ghost" disabled={busy} onClick={() => setCreating(false)}>Annuler</ToyButton>
+              </div>
+            </>
+          ) : (
+            <div className="row-buttons">
+              <ToyButton variant="soft" icon="plus" disabled={!rules} onClick={() => setCreating(true)}>Ouvrir une salle live</ToyButton>
+            </div>
+          )}
+        </section>
+
+        <div className="hm-more">
+          <ToyButton variant="ghost" size="s" icon="share" aria-expanded={joinOpen} onClick={() => setJoinOpen((o) => !o)}>Rejoindre des amis</ToyButton>
+          <ToyButton variant="ghost" size="s" icon="pages" disabled={!asyncCfg || !!asyncBusy} onClick={() => void startAsync('private')}>{asyncBusy === 'private' ? 'Création…' : 'Partie privée entre amis'}</ToyButton>
+        </div>
+        {joinOpen && (
+          <div className="imp-inline hm-join">
+            <input type="text" aria-label="Lien d’invitation" placeholder="Colle le lien d’invitation" value={link} onChange={(e) => setLink(e.target.value)} />
+            <ToyButton variant="primary" size="s" icon="play" disabled={!token} onClick={() => token && go({ name: 'join', token })}>Rejoindre</ToyButton>
           </div>
         )}
-      </ToyCard>
 
-      <ToyCard tone="plain" title="Rejoindre des amis" icon="share">
-        <div className="imp-inline">
-          <input type="text" aria-label="Lien d’invitation" placeholder="Colle le lien d’invitation" value={link} onChange={(e) => setLink(e.target.value)} />
-          <ToyButton variant="primary" size="s" icon="play" disabled={!token} onClick={() => token && go({ name: 'join', token })}>Rejoindre</ToyButton>
-        </div>
-        <p className="hint">Tu peux aussi simplement ouvrir le lien reçu ou scanner le QR code de la salle.</p>
-      </ToyCard>
-      {error && <p className="imp-notice imp-notice--error" role="alert">{error}</p>}
-    </PageFrame>
+        {error && (
+          <div className="imp-notice imp-notice--error hm-error" role="alert">
+            <span>{error}</span>
+            <ToyButton variant="soft" size="s" icon="pencil" onClick={() => go({ name: 'solo', cases: DEFAULT_SOLO_CASES })}>Jouer en Solo en attendant</ToyButton>
+          </div>
+        )}
+      </div>
+    </>
   );
 }

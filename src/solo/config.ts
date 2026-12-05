@@ -27,3 +27,6 @@ export function describeFormat(f: SoloFormat): string {
   const jokers = f.jokers ? ` · ${f.jokers} Joker${f.jokers > 1 ? 's' : ''}` : '';
   return `${f.cases} cases · ${f.drawings} dessins · ${f.flips} pile ou face${jokers}`;
 }
+
+/** Colonnes de la progression: une seule rangée jusqu'à 8 cases, deux rangées de 8 pour 16. */
+export const boardColumns = (total: number) => Math.min(8, Math.max(1, total));

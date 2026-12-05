@@ -3,12 +3,13 @@ export type CoinSide = 'pile' | 'face';
 
 export const coinLabel = (s: CoinSide) => (s === 'pile' ? 'Pile' : 'Face');
 
-export function Coin({ side, flipping = false, small = false }: { side: CoinSide; flipping?: boolean; small?: boolean }) {
+/** `mystery`: pièce encore au repos, sans résultat (Solo avant le lancer): les deux faces montrent « ? ». */
+export function Coin({ side, flipping = false, small = false, mystery = false }: { side: CoinSide; flipping?: boolean; small?: boolean; mystery?: boolean }) {
   return (
-    <div className={`toy-coin ${small ? 'toy-coin--small' : ''} ${flipping ? 'is-flipping' : ''}`} data-side={side} role="img" aria-label={flipping ? 'La pièce tourne' : `La pièce montre ${coinLabel(side)}`}>
+    <div className={`toy-coin ${small ? 'toy-coin--small' : ''} ${flipping ? 'is-flipping' : ''}`} data-side={side} role="img" aria-label={mystery ? 'La pièce, prête à être lancée' : flipping ? 'La pièce tourne' : `La pièce montre ${coinLabel(side)}`}>
       <div className="toy-coin__disc">
-        <span className="toy-coin__face">PILE</span>
-        <span className="toy-coin__face toy-coin__face--face">FACE</span>
+        <span className="toy-coin__face">{mystery ? '?' : 'PILE'}</span>
+        <span className="toy-coin__face toy-coin__face--face">{mystery ? '?' : 'FACE'}</span>
       </div>
     </div>
   );

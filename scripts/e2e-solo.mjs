@@ -66,6 +66,7 @@ const supabaseCalls = () => fake.log.filter((l) => /\/(auth|rest|storage)\//.tes
 /** Une partie complète. `useJoker`: utiliser le Joker au premier verdict où il est proposé. Renvoie le journal des étapes. */
 async function playGame(page, cases, { useJoker = false } = {}) {
   const trace = [];
+  let jokersLeft = cases === 16 ? 2 : cases >= 6 ? 1 : 0;
   await seen(page, 'Voilà ton thème');
   await validate(page, 'Valider ma case', 0);
   const flips = cases - 2;
@@ -88,12 +89,14 @@ async function playGame(page, cases, { useJoker = false } = {}) {
     await page.locator('.solo-versus[data-winner="pile"], .solo-versus[data-winner="face"]').waitFor(T);
     const winner = await page.locator('.solo-versus').getAttribute('data-winner');
     if (await page.getByRole('button', { name: 'Lancer la pièce' }).count()) throw new Error('la pièce peut être relancée');
-    if (useJoker && (await page.getByRole('button', { name: 'Utiliser un Joker', exact: true }).count())) {
-      await seen(page, 'Un Joker inverse ce verdict');
+    if (useJoker && (await page.getByRole('button', { name: 'Utiliser un Joker', exact: true }).count()) && (await page.getByRole('button', { name: 'Utiliser un Joker', exact: true }).isEnabled())) {
+      if (jokersLeft === (cases === 16 ? 2 : 1)) await seen(page, 'Un Joker inverse ce verdict');
       await tap(page, 'Utiliser un Joker');
       await page.locator(`.solo-versus[data-winner="${winner === 'pile' ? 'face' : 'pile'}"][data-joker-used="oui"]`).waitFor(T);
-      if (await page.getByRole('button', { name: 'Utiliser un Joker' }).count()) throw new Error('deuxième Joker proposé sur le même verdict');
-      await seen(page, 'Jokers restants : 0');
+      const again = page.getByRole('button', { name: 'Utiliser un Joker' });
+      if ((await again.count()) && (await again.isEnabled())) throw new Error('deuxième Joker proposé sur le même verdict');
+      jokersLeft -= 1;
+      await seen(page, `Jokers restants : ${jokersLeft}`);
       trace.push(['joker', winner]);
       await shot(page, `joker-${cases}`);
     } else if (cases === 4 && (await page.getByText('Joker').count())) {
@@ -106,7 +109,7 @@ async function playGame(page, cases, { useJoker = false } = {}) {
   await seen(page, 'Trouve-moi une bonne fin');
   if (await page.locator('.solo-badge').count()) throw new Error('pile ou face affiché sur la dernière case');
   await validate(page, 'Valider ma case', 9);
-  await seen(page, 'Exporter ma BD');
+  await seen(page, 'Garder ma BD');
   return trace;
 }
 
@@ -122,7 +125,7 @@ await step('accueil: trois modes (Solo, Multi asynchrone, Discord / Live), plus 
   const { page } = await newPage();
   await page.goto(`${BASE}#/`);
   for (const name of ['Jouer en Solo', 'Jouer en Multi asynchrone', 'Ouvrir une salle live']) await page.getByRole('button', { name, exact: true }).waitFor(T);
-  for (const text of ['Solo : affronte le Rédacteur en chef', 'Multi asynchrone : à ton rythme', 'Discord / Live : tous ensemble']) await seen(page, text);
+  for (const text of ['CASES IMPRO', 'Dessine. Improvise. Recommence.', 'Toi contre la pièce.', 'Ensemble, chacun à son rythme.', 'Discord / Live']) await seen(page, text);
   const body = await page.locator('body').innerText();
   if (/asynchrone/i.test(body.replace(/Multi asynchrone/g, ''))) throw new Error('« asynchrone » sans « Multi »');
   await shot(page, '01-accueil');
@@ -152,7 +155,7 @@ await step('Solo de 4 cases sans compte: 6 dessins, 2 pile ou face, aucune requ�
   const trace = await playGame(page, 4);
   await page.waitForTimeout(500);
   if (await page.getByTestId('final-count').innerText() !== '4 cases') throw new Error(await page.getByTestId('final-count').innerText());
-  if ((await page.locator('.imp-strip--final img').count()) !== 4) throw new Error('la BD finale doit montrer 4 cases');
+  await page.waitForFunction(() => document.querySelectorAll('.solo-sheet img').length === 4, null, T);
   await shot(page, '04-final');
   if (trace.filter(([k]) => k === 'rules').length !== 2) throw new Error('2 pile ou face attendus');
   if (supabaseCalls().length) throw new Error(`requêtes Supabase pendant le Solo: ${supabaseCalls().join(', ')}`);
@@ -167,13 +170,13 @@ await step('export PNG: planche de 4 cases, plusieurs fois tant que l\'écran fi
   await page.goto(`${BASE}#/solo`);
   await playGame(page, 4);
   for (let n = 0; n < 2; n++) {
-    const [dl] = await Promise.all([page.waitForEvent('download', T), tap(page, 'Exporter ma BD')]);
+    const [dl] = await Promise.all([page.waitForEvent('download', T), tap(page, 'Garder ma BD')]);
     if (!/^cases-impro-solo-.+\.png$/.test(dl.suggestedFilename())) throw new Error(dl.suggestedFilename());
     const buf = readFileSync(await dl.path());
     if (buf.readUInt32BE(0) !== 0x89504e47) throw new Error('pas un PNG');
     const [w, h] = [buf.readUInt32BE(16), buf.readUInt32BE(20)];
     if (w !== 10 + 4 * 330 || h < 240) throw new Error(`planche ${w}×${h}`);
-    await page.getByRole('button', { name: 'Exporter ma BD', exact: true }).waitFor(T);
+    await page.getByRole('button', { name: 'Garder ma BD', exact: true }).waitFor(T);
   }
   if (supabaseCalls().length) throw new Error('requêtes Supabase pendant l\'export');
 });
@@ -182,7 +185,11 @@ await step('Rejouer lance tout de suite une nouvelle partie vierge; Retour à l\
   const { page } = await newPage();
   await page.goto(`${BASE}#/solo`);
   await playGame(page, 4);
+  // BD non gardée: Rejouer demande d'abord confirmation (jamais de perte silencieuse).
   await tap(page, 'Rejouer');
+  await seen(page, 'Quitter sans garder ta BD ?');
+  await shot(page, '04b-confirmation-sans-export');
+  await tap(page, 'Recommencer quand même', page.getByRole('dialog'));
   await page.locator(CANVAS).waitFor(T);
   await seen(page, 'Case 1/4');
   await seen(page, 'Voilà ton thème');
@@ -216,11 +223,11 @@ await step('abandon: confirmation, « Continuer à jouer » ne perd rien, « Aba
   const { page } = await newPage();
   await page.goto(`${BASE}#/solo`);
   await validate(page, 'Valider ma case', 0);
-  await seen(page, 'Je veux deux idées différentes');
+  await seen(page, 'Deux idées différentes');
   await tap(page, 'Quitter la partie');
   await seen(page, 'Si tu quittes cette partie, ta BD sera définitivement perdue.');
   await tap(page, 'Continuer à jouer');
-  await seen(page, 'Je veux deux idées différentes');
+  await seen(page, 'Deux idées différentes');
   // Le bouton Retour du navigateur demande aussi confirmation.
   await page.goBack();
   await seen(page, 'Si tu quittes cette partie, ta BD sera définitivement perdue.');
@@ -228,7 +235,7 @@ await step('abandon: confirmation, « Continuer à jouer » ne perd rien, « Aba
   await tap(page, 'Quitter la partie');
   await tap(page, 'Abandonner la partie');
   await page.waitForURL(/#\/$/, T);
-  await seen(page, 'Jouer en Solo');
+  await seen(page, 'Toi contre la pièce.');
   await page.goto(`${BASE}#/games`);
   await seen(page, 'Mes parties');
   await page.waitForTimeout(800);
@@ -260,7 +267,7 @@ await step('smartphone et tablette: éditeur et écrans sans débordement, grand
     if ((await overflow(page)) > 1) throw new Error(`${name}: débordement horizontal de l'éditeur`);
     await shot(page, `06-${name}-editeur`);
     await validate(page, 'Valider ma case', 0);
-    await seen(page, 'Je veux deux idées différentes');
+    await seen(page, 'Deux idées différentes');
     if ((await overflow(page)) > 1) throw new Error(`${name}: débordement des contraintes`);
     await shot(page, `07-${name}-contraintes`);
     await tap(page, 'Dessiner Pile');
@@ -280,11 +287,77 @@ await step('smartphone et tablette: éditeur et écrans sans débordement, grand
   }
 });
 
+await step('tour des écrans Solo: accueil, contraintes, verdict, fin, sur téléphone, tablette et ordinateur (portrait et paysage), sans débordement', async () => {
+  const devices = [
+    ['tel', PHONE], ['tel-paysage', { ...PHONE, viewport: { width: 844, height: 390 } }],
+    ['tablette', TABLET], ['tablette-paysage', { ...TABLET, viewport: { width: 1180, height: 820 } }],
+    ['bureau', { viewport: { width: 1280, height: 800 } }],
+  ];
+  for (const [name, opts] of devices) {
+    const { page } = await newPage(opts);
+    const tapOrClick = (label, scope) => (opts.hasTouch ? tap(page, label, scope) : (scope ?? page).getByRole('button', { name: label, exact: true }).click(T));
+    const noOverflow = async (what) => { if ((await overflow(page)) > 1) throw new Error(`${name}: débordement (${what})`); };
+    await page.goto(`${BASE}#/`);
+    await page.getByRole('button', { name: 'Jouer en Solo', exact: true }).waitFor(T);
+    await noOverflow('accueil');
+    await shot(page, `12-${name}-accueil`);
+    await page.goto(`${BASE}#/solo`);
+    await draw(page, 0);
+    await tapOrClick('Valider ma case');
+    await tapOrClick('Valider', page.getByRole('dialog'));
+    for (let i = 0; i < 2; i++) {
+      await page.locator('.solo-card__rule').nth(1).waitFor(T);
+      await noOverflow('contraintes');
+      if (i === 0) await shot(page, `13-${name}-contraintes`);
+      await tapOrClick('Dessiner Pile');
+      for (const label of ['Valider Pile', 'Valider Face']) {
+        await seen(page, label === 'Valider Pile' ? 'proposition A' : 'proposition B');
+        await draw(page, 1 + i);
+        await tapOrClick(label);
+        await tapOrClick('Valider', page.getByRole('dialog'));
+      }
+      await page.getByRole('button', { name: 'Lancer la pièce', exact: true }).waitFor(T);
+      await noOverflow('avant la pièce');
+      if (i === 0) await shot(page, `14-${name}-avant-piece`);
+      await tapOrClick('Lancer la pièce');
+      await page.locator('.solo-versus[data-winner="pile"], .solo-versus[data-winner="face"]').waitFor(T);
+      await noOverflow('verdict');
+      if (i === 0) await shot(page, `15-${name}-verdict`);
+      await tapOrClick(i === 0 ? 'Case suivante' : 'Dernière case');
+    }
+    await seen(page, 'Trouve-moi une bonne fin');
+    await draw(page, 5);
+    await tapOrClick('Valider ma case');
+    await tapOrClick('Valider', page.getByRole('dialog'));
+    await page.waitForFunction(() => document.querySelectorAll('.solo-sheet img').length === 4, null, T);
+    await noOverflow('fin');
+    await shot(page, `16-${name}-fin`);
+    await page.getByRole('button', { name: 'Agrandir la case 1', exact: true }).click(T);
+    await page.getByRole('dialog').getByRole('img', { name: 'Case 1' }).waitFor(T);
+    await shot(page, `17-${name}-zoom`);
+    await page.keyboard.press('Escape');
+  }
+});
+
+if (process.env.LONG !== '0') {
+  await step('format long (16 cases): deux Jokers, progression et planche finale lisibles sur téléphone', async () => {
+    const { page } = await newPage();
+    await page.goto(`${BASE}#/solo/16`);
+    await seen(page, 'Jokers : 2');
+    const trace = await playGame(page, 16, { useJoker: true });
+    if (trace.filter(([k]) => k === 'joker').length !== 2) throw new Error('deux Jokers attendus');
+    await page.waitForFunction(() => document.querySelectorAll('.solo-sheet img').length === 16, null, T);
+    if ((await overflow(page)) > 1) throw new Error('débordement de la planche à 16 cases');
+    await shot(page, '18-final-16');
+    if (await page.getByTestId('final-count').innerText() !== '16 cases') throw new Error('16 cases attendues');
+  });
+}
+
 await step('mouvement réduit: la pièce révèle le résultat sans animation', async () => {
   const { page } = await newPage({ ...PHONE, reducedMotion: 'reduce' });
   await page.goto(`${BASE}#/solo`);
   await validate(page, 'Valider ma case', 0);
-  await seen(page, 'Je veux deux idées différentes');
+  await seen(page, 'Deux idées différentes');
   await tap(page, 'Dessiner Pile');
   await seen(page, 'proposition A');
   await validate(page, 'Valider Pile', 1);
@@ -307,7 +380,7 @@ await step('aucune régression d\'accès: l\'accueil et Mes parties parlent touj
   await tap(page, 'Jouer en Solo');
   await page.locator(CANVAS).waitFor(T);
   await validate(page, 'Valider ma case', 0);
-  await seen(page, 'Je veux deux idées différentes');
+  await seen(page, 'Deux idées différentes');
   await page.waitForTimeout(1500);
   if (supabaseCalls().length) throw new Error(`requêtes pendant le Solo lancé depuis l'accueil: ${supabaseCalls().join(', ')}`);
 });

@@ -1,0 +1,46 @@
+/* ───────────── Cases Impro · accueil ───────────── */
+/* Classes préfixées `hm-`: aucune règle ici ne touche les écrans de partie (Live compris). */
+.hm > * + * { margin-top: var(--space-3); }
+.hm-todo { padding: 10px 12px; border: 3px solid var(--ink); border-radius: var(--radius-m); background: var(--yellow-soft); box-shadow: 0 4px 0 var(--ink); }
+.hm-todo__title { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; font: 900 1rem var(--font-body); }
+.hm-todo .hint { margin: 6px 0 0; }
+
+.hm-card { --pile: #2f6bf0; --face: #ff8a2b; position: relative; border: 3px solid var(--ink); border-radius: 22px; box-shadow: 0 6px 0 var(--ink); overflow: hidden; color: var(--ink); }
+.hm-card--solo { background: linear-gradient(135deg, #dce8ff 0%, #fff6dc 55%, #ffe7d1 100%); }
+.hm-card--async { background: linear-gradient(135deg, #ede5ff 0%, #fff6dc 50%, #ffd5e5 100%); }
+.hm-card__main { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 14px; width: 100%; min-height: 132px; padding: 14px 56px 14px 14px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.hm-card__main:disabled { cursor: progress; opacity: 0.8; }
+.hm-card__main:not(:disabled):active { transform: translateY(3px); }
+.hm-card__main:focus-visible { outline: 4px solid var(--ink); outline-offset: -6px; border-radius: 18px; }
+.hm-card__text { display: grid; gap: 4px; min-width: 0; }
+.hm-card__title { font: 900 1.55rem / 1.1 var(--font-body); }
+.hm-card__tag { font: 800 0.98rem / 1.25 var(--font-body); color: var(--ink-soft); text-wrap: balance; }
+.hm-card__faces { display: flex; gap: 6px; }
+.hm-face { padding: 0 10px; border: 2px solid var(--ink); border-radius: var(--radius-pill); font: 900 0.75rem / 20px var(--font-body); }
+.hm-face--pile { background: var(--pile); color: #fff; }
+.hm-face--face { background: var(--face); color: var(--ink); }
+.hm-go { grid-column: 1 / -1; justify-self: end; display: inline-flex; align-items: center; gap: 6px; padding: 4px 16px; border: 3px solid var(--ink); border-radius: var(--radius-pill); background: var(--yellow); box-shadow: 0 3px 0 var(--ink); font: 900 0.95rem var(--font-body); }
+.hm-scenes { display: grid; grid-template-columns: 56px 56px; gap: 4px; transform: rotate(-3deg); }
+.hm-scenes .hm-scene { display: block; border: 2px solid var(--ink); border-radius: 4px; background: #fff; image-rendering: pixelated; }
+.hm-scenes .hm-scene:nth-child(2) { transform: rotate(4deg); }
+.hm-scenes .hm-scene:nth-child(3) { grid-column: 1 / -1; justify-self: center; transform: rotate(-2deg); }
+.hm-gear { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 40px; height: 40px; border: 3px solid var(--ink); border-radius: 50%; background: #fff; color: var(--ink); cursor: pointer; }
+.hm-gear[aria-expanded='true'] { background: var(--yellow); }
+.hm-gear:disabled { opacity: 0.5; cursor: default; }
+.hm-gear:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.hm-card__panel { display: grid; gap: var(--space-2); padding: 10px 14px 14px; border-top: 3px dashed var(--ink-faint); background: rgba(255, 255, 255, 0.6); }
+.hm-card__panel .hint { margin: 0; }
+
+.hm-live { display: grid; gap: var(--space-2); padding: 10px 12px; border: 3px solid var(--ink); border-radius: var(--radius-m); background: #fff; box-shadow: 0 4px 0 var(--ink); }
+.hm-live__head { display: flex; align-items: center; gap: var(--space-3); }
+.hm-live__head h2 { margin: 0; font: 900 1.05rem var(--font-body); }
+.hm-live__head p { margin: 0; font: 700 0.82rem / 1.25 var(--font-body); color: var(--ink-soft); }
+.hm-more { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
+.hm-join { max-width: 520px; margin-inline: auto; }
+.hm-error { display: grid; gap: 8px; justify-items: start; }
+
+@media (min-width: 720px) {
+  .hm { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); align-items: stretch; }
+  .hm > * + * { margin-top: 0; }
+  .hm-todo, .hm-live, .hm-more, .hm-join, .hm-error { grid-column: 1 / -1; }
+}

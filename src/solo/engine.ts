@@ -160,14 +160,14 @@ export const letterOf = (s: Side) => (s === 'pile' ? 'A' : 'B');
 /** Paroles du Rédacteur en chef: courtes, directes, un peu autoritaires, jamais insultantes. */
 export const CHIEF = {
   theme: 'Voilà ton thème. À toi de jouer !',
-  constraints: 'Deux propositions. Je veux deux idées différentes.',
-  keepOne: 'Je ne garderai qu’une seule case.',
+  constraints: 'Deux propositions. Deux idées différentes !',
+  keepOne: 'Je n’en garderai qu’une.',
   flipped: 'La pièce a parlé !',
   kept: 'C’est celle-ci qui reste. Débrouille-toi avec ça.',
-  jokered: 'Un Joker ? Soit. Le verdict est inversé… et définitif.',
+  jokered: 'Quoi ? Tu contestes mon verdict ? Soit… il est inversé, et définitif.',
   last: 'Dernière case. Trouve-moi une bonne fin !',
   /** Quand une contrainte déjà rencontrée revient. */
-  again: ['Encore cette contrainte ? Eh oui !', 'Je me répète, mais pas toi, j’espère.', 'Trouve-moi une autre idée cette fois.', 'La pioche a parlé. Débrouille-toi !', 'Voyons ce que tu vas en faire cette fois-ci.'] as const,
+  again: ['Encore cette contrainte ? Renouvelle-toi !', 'Je me répète, mais pas toi, j’espère.', 'Trouve-moi une autre idée cette fois.', 'La pioche a parlé. Débrouille-toi !', 'Voyons ce que tu vas en faire cette fois-ci.'] as const,
   done: 'Voilà une BD. Pas mal, pour quelqu’un qui travaille seul.',
 } as const;
 

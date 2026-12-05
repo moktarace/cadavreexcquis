@@ -14,10 +14,11 @@ const PORT = 5196;
 const BASE = `http://localhost:${PORT}/`;
 mkdirSync(SHOTS, { recursive: true });
 
-const fake = await startFakeSupabase(54323);
+const FAKE_PORT = Number(process.env.FAKE_PORT ?? 54323);
+const fake = await startFakeSupabase(FAKE_PORT);
 const vite = spawn('npx', ['vite', '--port', String(PORT), '--strictPort', '--host', 'localhost'], {
   cwd: ROOT,
-  env: { ...process.env, VITE_SUPABASE_URL: 'http://localhost:54323', VITE_SUPABASE_PUBLISHABLE_KEY: 'fake-anon-key' },
+  env: { ...process.env, VITE_SUPABASE_URL: `http://localhost:${FAKE_PORT}`, VITE_SUPABASE_PUBLISHABLE_KEY: 'fake-anon-key' },
   stdio: 'ignore',
 });
 for (let i = 0; i < 60; i++) {
@@ -46,10 +47,10 @@ const profiles = async () => (await fake.db.query('select id, nickname from prof
 
 await step('accueil: la promesse, les trois entrées, les actions rapides, aucune trace des anciens jeux', async () => {
   await page.goto(BASE);
-  await seen('Une application. Un jeu. Trois façons d’y jouer.');
-  await seen('Dessiner. Voter. Recommencer.');
+  await seen('CASES IMPRO');
+  await seen('Dessine. Improvise. Recommence.');
   for (const name of ['Jouer', 'Mes parties', 'Réglages']) await page.getByRole('link', { name }).first().waitFor(T);
-  for (const name of ['Jouer en Solo', 'Jouer en Multi asynchrone', 'Partie privée entre amis', 'Ouvrir une salle live', 'Rejoindre']) await page.getByRole('button', { name }).waitFor(T);
+  for (const name of ['Jouer en Solo', 'Jouer en Multi asynchrone', 'Partie privée entre amis', 'Ouvrir une salle live', 'Rejoindre des amis']) await page.getByRole('button', { name }).waitFor(T);
   const text = await body();
   const old = text.match(/cadavre|survivor|tampon|encre|récompense|succès|laboratoire|boutique|arbitre/i);
   if (old) throw new Error(`mention d'un ancien produit: ${old[0]}`);
@@ -71,7 +72,7 @@ await step('navigation: Mes parties (vide) et Réglages (pseudonyme, notificatio
 await step('anciens liens: Cases Impro redirigé, Survivor et jeu classique expliqués, jamais une page vide', async () => {
   await page.goto(`${BASE}#/lab/cases-impro`);
   await page.waitForURL(/#\/$/, T);
-  await seen('Une application. Un jeu.');
+  await seen('Dessine. Improvise. Recommence.');
   for (const [hash, text] of [
     ['#/play', 'ancienne version'], ['#/case/abc', 'ancienne version'], ['#/mine', 'ancienne version'],
     ['#/lab/survivor', 'ancienne version'], ['#/lab/survivor/invite/abc123', 'Cette invitation n’est plus valable'],
@@ -82,9 +83,9 @@ await step('anciens liens: Cases Impro redirigé, Survivor et jeu classique expl
   }
   await shot('03-ancien-lien');
   await page.getByRole('link', { name: 'Ouvrir Cases Impro' }).click();
-  await seen('Une application. Un jeu.');
+  await seen('Dessine. Improvise. Recommence.');
   await page.goto(`${BASE}#/inconnu/x`);
-  await seen('Une application. Un jeu.');
+  await seen('Dessine. Improvise. Recommence.');
 });
 
 await step('ancienne invitation Cases Impro (base remise à zéro): message clair, pas de blocage', async () => {
@@ -112,13 +113,13 @@ await step('base réinitialisée, application rechargée: nouvelle session et no
   const created = signups() - signupsBefore;
   if (created !== 1) throw new Error(`${created} comptes créés (1 attendu, pas de boucle)`);
   await page.goto(`${BASE}#/`);
-  await seen('Jouer en Multi asynchrone');
+  await seen('Ensemble, chacun à son rythme.');
   await shot('04-apres-reinitialisation');
 });
 
 await step('base réinitialisée pendant que l\'application est ouverte: l\'action suivante repart sur un compte neuf', async () => {
   await page.goto(BASE);
-  await seen('Jouer en Multi asynchrone');
+  await seen('Ensemble, chacun à son rythme.');
   const signupsBefore = signups();
   await fake.db.query('delete from auth.users');
   await page.getByRole('button', { name: 'Partie privée entre amis' }).click();

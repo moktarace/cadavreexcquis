@@ -4,7 +4,9 @@ import { previewPng } from '../editor/export';
 import { EditorSession } from '../editor/session';
 import { EditorWorkspace } from '../editor/ui/EditorWorkspace';
 import { download, safeName, sheetPng } from '../impro/exports';
-import { Coin, ScreenHeader, ToyButton, ToyCard, ToyDialog } from '../ui';
+import { Coin, PixelIcon, ScreenHeader, ToyButton, ToyDialog } from '../ui';
+import { ChiefSays, FamilyIcon, type Mood } from './art';
+import { boardColumns } from './config';
 import { SoloDrawing } from './drawing';
 import {
   CHIEF, SoloError, againLine, abandonGame, acceptVerdict, beginDrawing, canUseJoker, flipCoin, heldDrawings, isOver, letterOf, newSoloGame, sideLabel, spendJoker, submitDrawing,
@@ -17,15 +19,6 @@ type G = SoloGame<SoloDrawing>;
 
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
-
-/** Parole du Rédacteur en chef: une réplique courte, jamais un dialogue. */
-function Chief({ line }: { line: string }) {
-  return (
-    <ToyCard tone="yellow" className="solo-chief" title="Le Rédacteur en chef" icon="book">
-      <p className="solo-chief__line" role="status">« {line} »</p>
-    </ToyCard>
-  );
-}
 
 /** Quitter la partie en cours demande confirmation; rechargement et fermeture passent par la protection du navigateur. */
 function useLeaveGuard(active: boolean, onAttempt: () => void, off: { current: boolean }) {
@@ -150,40 +143,99 @@ function DrawStep({ game, label, side, rule, line, onValidate, onQuit }: {
   );
 }
 
-function Frame({ title, subtitle, onQuit, children }: { title: string; subtitle: string; onQuit: () => void; children: ReactNode }) {
+function Frame({ title, subtitle, onQuit, children }: { title: string; subtitle?: string; onQuit?: () => void; children: ReactNode }) {
   return (
     <>
-      <ScreenHeader title={title} subtitle={subtitle} tone="lavender" right={<ToyButton variant="soft" size="s" iconOnly icon="close" aria-label="Quitter la partie" onClick={onQuit} />} />
+      <ScreenHeader title={title} subtitle={subtitle} tone="lavender" right={onQuit ? <ToyButton variant="soft" size="s" iconOnly icon="close" aria-label="Quitter la partie" onClick={onQuit} /> : undefined} />
       <div className="screen">{children}</div>
     </>
+  );
+}
+
+/** Consultation agrandie des cases survivantes: ouvrir une case ne change jamais l'état de la partie. */
+function Zoom({ list, total, index, onIndex, onClose }: { list: readonly SoloDrawing[]; total: number; index: number | null; onIndex: (i: number) => void; onClose: () => void }) {
+  const d = index === null ? null : list[index];
+  return (
+    <ToyDialog
+      open={!!d}
+      title={`Case ${(index ?? 0) + 1} sur ${total}`}
+      onClose={onClose}
+      actions={
+        <>
+          <ToyButton variant="ghost" size="s" disabled={index === null || index <= 0} onClick={() => onIndex((index ?? 1) - 1)}>Précédente</ToyButton>
+          <ToyButton variant="ghost" size="s" disabled={index === null || index >= list.length - 1} onClick={() => onIndex((index ?? 0) + 1)}>Suivante</ToyButton>
+          <ToyButton variant="primary" size="s" onClick={onClose}>Fermer</ToyButton>
+        </>
+      }
+    >
+      {d && <img className="solo-zoom" src={d.url} alt={`Case ${(index ?? 0) + 1}`} />}
+    </ToyDialog>
+  );
+}
+
+/** Progression de la BD: cases survivantes en miniatures, case en cours mise en évidence, cases à venir vides. */
+function SoloBoard({ survivors, total, current, celebrate = false }: { survivors: readonly SoloDrawing[]; total: number; current: number; celebrate?: boolean }) {
+  const [zoom, setZoom] = useState<number | null>(null);
+  return (
+    <div className="solo-board">
+      <p className="solo-board__label">Case {current} sur {total}</p>
+      <ol className="solo-board__slots" style={{ ['--cols' as string]: boardColumns(total) }} aria-label="Progression de la BD">
+        {Array.from({ length: total }, (_, i) => {
+          const d = survivors[i];
+          const isNew = celebrate && d && i === survivors.length - 1;
+          return (
+            <li key={i} className={`solo-board__slot ${d ? 'is-done' : i + 1 === current ? 'is-current' : 'is-todo'} ${isNew ? 'is-new' : ''}`}>
+              {d ? (
+                <button type="button" className="solo-board__thumb" aria-label={`Revoir la case ${i + 1}`} onClick={() => setZoom(i)}>
+                  <img src={d.url} alt="" />
+                </button>
+              ) : (
+                <span className="solo-board__empty" aria-label={i + 1 === current ? `Case ${i + 1}, en cours` : `Case ${i + 1}, à venir`}>{i + 1}</span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      <Zoom list={survivors} total={total} index={zoom} onIndex={setZoom} onClose={() => setZoom(null)} />
+    </div>
   );
 }
 
 function Constraints({ game, onBegin, onQuit }: { game: G; onBegin: () => void; onQuit: () => void }) {
   const [pile, face] = game.step!.constraints;
   const last = game.position === game.format.cases - 1;
+  const repeated = game.step!.repeated.length > 0;
   return (
-    <Frame title="Solo" subtitle={`Case ${game.position}/${game.format.cases} · ${game.theme}`} onQuit={onQuit}>
-      <Chief line={game.step!.repeated.length ? againLine(game.position) : CHIEF.constraints} />
-      <div className="solo-versus">
+    <Frame title={game.theme} onQuit={onQuit}>
+      <SoloBoard survivors={game.survivors} total={game.format.cases} current={game.position} celebrate />
+      <ChiefSays mood={repeated ? 'mocking' : 'stern'} line={repeated ? againLine(game.position) : CHIEF.constraints} />
+      <div className="solo-versus solo-versus--cards">
         {([['pile', pile], ['face', face]] as const).map(([side, k]) => (
-          <section key={side} className={`solo-card solo-card--${side}`} data-side={side}>
-            <span className={`solo-badge solo-badge--${side}`}>{sideLabel(side)} · proposition {letterOf(side)}</span>
+          <section key={side} className={`solo-card solo-card--${side}`} data-side={side} aria-label={`${sideLabel(side)}, proposition ${letterOf(side)}`}>
+            <span className={`solo-badge solo-badge--${side}`}>{sideLabel(side)}</span>
+            <FamilyIcon family={k.family} size={60} />
             <p className="solo-card__rule">{k.text}</p>
           </section>
         ))}
       </div>
-      <p className="hint">Tu vas dessiner les deux propositions, l’une après l’autre, à partir de la même histoire. Je n’en garderai qu’une.{last ? ' Ensuite: la dernière case.' : ''}</p>
-      <div className="row-buttons">
-        <ToyButton variant="primary" size="l" icon="pencil" onClick={onBegin}>Dessiner {sideLabel('pile')}</ToyButton>
+      <div className="solo-cta">
+        <ToyButton variant="primary" size="xl" icon="pencil" block onClick={onBegin}>Dessiner {sideLabel('pile')}</ToyButton>
+        <p className="hint">Tu dessineras {sideLabel('face')} juste après.{last ? ' Ensuite: la dernière case.' : ''}</p>
       </div>
-      {game.survivors.length > 0 && (
-        <>
-          <h2 className="imp-title">La BD jusqu’ici</h2>
-          <Strip list={game.survivors} total={game.format.cases} next={game.position} />
-        </>
-      )}
     </Frame>
+  );
+}
+
+function JokerCard({ left, used, onUse }: { left: number; used: boolean; onUse: () => void }) {
+  const live = !used && left > 0;
+  return (
+    <div className={`solo-joker ${used ? 'is-used' : ''} ${left === 0 && !used ? 'is-empty' : ''}`} data-testid="joker-card">
+      <button type="button" className="solo-joker__card" disabled={!live} aria-label="Utiliser un Joker" onClick={onUse}>
+        <PixelIcon name="swap" size={36} />
+        <strong>JOKER</strong>
+      </button>
+      <p className="solo-joker__count" data-testid="jokers">{used ? `Joker utilisé · Jokers restants : ${left}` : `Jokers restants : ${left}`}</p>
+    </div>
   );
 }
 
@@ -214,84 +266,100 @@ function Flip({ game, jokerSeen, onFlip, onJoker, onAccept, onQuit }: {
   const revealed = flipped && !coining;
   const winner = step.winner;
   const nextIsLast = game.position + 1 >= game.format.cases;
+  const mood: Mood = !revealed ? 'neutral' : step.jokerUsed ? 'surprised' : 'pleased';
   const line = !revealed ? CHIEF.keepOne : step.jokerUsed ? CHIEF.jokered : `${CHIEF.flipped} ${CHIEF.kept}`;
+  const hasJokers = game.format.jokers > 0;
 
   return (
-    <Frame title="Solo" subtitle={`Case ${game.position}/${game.format.cases} · ${game.theme}`} onQuit={onQuit}>
-      <Chief line={line} />
-      <div className="solo-versus" data-winner={revealed ? winner ?? '' : ''} data-joker-used={step.jokerUsed ? 'oui' : 'non'}>
+    <Frame title={game.theme} onQuit={onQuit}>
+      <SoloBoard survivors={game.survivors} total={game.format.cases} current={game.position} />
+      <ChiefSays mood={mood} line={line} />
+      <div className="solo-versus solo-versus--arena" data-winner={revealed ? winner ?? '' : ''} data-joker-used={step.jokerUsed ? 'oui' : 'non'}>
         {([['pile', step.pile!, step.constraints[0]], ['face', step.face!, step.constraints[1]]] as const).map(([side, d, k]) => (
-          <figure key={side} className={`solo-card solo-card--${side} ${revealed ? (winner === side ? 'is-winner' : 'is-loser') : ''}`} data-side={side}>
+          <figure key={side} className={`solo-card solo-card--${side} solo-card--${side}-slot ${revealed ? (winner === side ? 'is-winner' : 'is-loser') : ''}`} data-side={side}>
             <span className={`solo-badge solo-badge--${side}`}>{sideLabel(side)} · {letterOf(side)}</span>
-            <img className="imp-thumb" src={d.url} alt={`Proposition ${sideLabel(side)}`} />
+            <img className="solo-card__img" src={d.url} alt={`Proposition ${sideLabel(side)}`} />
             <figcaption>{k.text}</figcaption>
-            {revealed && <strong className="solo-card__verdict">{winner === side ? 'Elle reste' : 'Éliminée'}</strong>}
+            {revealed && <strong className="solo-card__verdict">{winner === side ? 'Case survivante' : 'Éliminée'}</strong>}
           </figure>
         ))}
-      </div>
-      {game.phase === 'flip' && (
-        <div className="row-buttons">
-          <ToyButton variant="primary" size="l" icon="play" onClick={toss}>Lancer la pièce</ToyButton>
+        <div className="solo-coin" data-state={flipped ? (coining ? 'flipping' : 'done') : 'idle'}>
+          <Coin side={step.flip ?? 'pile'} flipping={coining} mystery={!flipped} />
+          {game.phase === 'flip' && <ToyButton variant="primary" size="l" icon="play" onClick={toss}>Lancer la pièce</ToyButton>}
+          {revealed && step.flip && (
+            <p className={`solo-coin__result solo-coin__result--${step.flip}`} role="status">
+              {step.jokerUsed ? `La pièce avait désigné ${sideLabel(step.flip)}.` : `${sideLabel(step.flip)} !`}
+            </p>
+          )}
         </div>
-      )}
-      {flipped && step.flip && <Coin side={step.flip} flipping={coining} />}
+      </div>
       {revealed && (
-        <>
-          {game.format.jokers > 0 && <p className="hint" data-testid="jokers">Jokers restants : {game.jokersLeft}</p>}
+        <div className="solo-actions">
+          {hasJokers && <JokerCard left={game.jokersLeft} used={step.jokerUsed} onUse={onJoker} />}
           {canUseJoker(game) && explainJoker && <p className="imp-notice" role="status">Un Joker inverse ce verdict (sans nouveau tirage), une seule fois par case. Il ne revient jamais.</p>}
           <div className="row-buttons">
             {canUseJoker(game) ? (
-              <>
-                <ToyButton variant="primary" icon="check" onClick={onAccept}>Accepter le verdict</ToyButton>
-                <ToyButton variant="soft" icon="swap" onClick={onJoker}>Utiliser un Joker</ToyButton>
-              </>
+              <ToyButton variant="primary" size="l" icon="check" onClick={onAccept}>Accepter le verdict</ToyButton>
             ) : (
-              <ToyButton variant="primary" icon="check" onClick={onAccept}>{nextIsLast ? 'Dernière case' : 'Case suivante'}</ToyButton>
+              <ToyButton variant="primary" size="l" icon="check" onClick={onAccept}>{nextIsLast ? 'Dernière case' : 'Case suivante'}</ToyButton>
             )}
           </div>
-        </>
+        </div>
       )}
     </Frame>
   );
 }
 
-function Final({ game, onReplay, onHome }: { game: G; onReplay: () => void; onHome: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const exportSheet = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const images = await Promise.all(game.survivors.map((d) => createImageBitmap(new Blob([d.png as BlobPart], { type: 'image/png' }))));
-      download(await sheetPng(images, game.theme, [], 'Une BD Cases Impro dessinée en solo.'), `cases-impro-solo-${safeName(game.theme)}.png`);
-    } catch {
-      setError('L’export n’a pas pu être préparé: réessaie.');
-    } finally {
-      setBusy(false);
-    }
-  };
+/** La planche finale: les cases se révèlent l'une après l'autre (« Tout afficher » passe l'animation), chacune s'agrandit au toucher. */
+function Sheet({ list, total }: { list: readonly SoloDrawing[]; total: number }) {
+  const [shown, setShown] = useState(() => (reducedMotion() ? list.length : 0));
+  const [zoom, setZoom] = useState<number | null>(null);
+  useEffect(() => {
+    if (shown >= list.length) return;
+    const t = window.setTimeout(() => setShown((n) => n + 1), 420);
+    return () => window.clearTimeout(t);
+  }, [shown, list.length]);
+  const cols = total === 4 ? 2 : total <= 8 ? 3 : 4;
+  return (
+    <div className="solo-sheet-wrap">
+      <ol className="solo-sheet" style={{ ['--cols' as string]: cols }} aria-label="La BD finale" data-total={total}>
+        {list.map((d, i) => (
+          <li key={i} className={`solo-sheet__cell ${i < shown ? 'is-shown' : ''}`}>
+            {i < shown ? (
+              <button type="button" aria-label={`Agrandir la case ${i + 1}`} onClick={() => setZoom(i)}>
+                <img src={d.url} alt={`Case ${i + 1}`} />
+                <span className="solo-sheet__no">{i + 1}</span>
+              </button>
+            ) : (
+              <span className="solo-sheet__back" aria-hidden="true">?</span>
+            )}
+          </li>
+        ))}
+      </ol>
+      {shown < list.length && <ToyButton variant="ghost" size="s" onClick={() => setShown(list.length)}>Tout afficher</ToyButton>}
+      <Zoom list={list.slice(0, shown)} total={total} index={zoom} onIndex={setZoom} onClose={() => setZoom(null)} />
+    </div>
+  );
+}
+
+function Final({ game, exported, busy, error, onExport, onReplay, onHome }: {
+  game: G; exported: boolean; busy: boolean; error: string | null; onExport: () => void; onReplay: () => void; onHome: () => void;
+}) {
   return (
     <>
-      <ScreenHeader title="Ta BD" subtitle={game.theme} tone="lavender" />
-      <div className="screen">
-        <Chief line={CHIEF.done} />
-        <ToyCard tone="green" title={game.theme} icon="star">
-          <p className="plain-text" data-testid="final-count">{plural(game.survivors.length, 'case', 'cases')}</p>
-        </ToyCard>
-        <ol className="imp-strip imp-strip--final" aria-label="La BD finale">
-          {game.survivors.map((d, i) => (
-            <li key={i} className="imp-strip__slot is-filled">
-              <img className="imp-thumb" src={d.url} alt={`Case ${i + 1}`} />
-              <span className="imp-strip__no">{i + 1}</span>
-            </li>
-          ))}
-        </ol>
+      <ScreenHeader title="C’est dans la boîte !" subtitle={game.theme} tone="lavender" />
+      <div className="screen solo-final">
+        <ChiefSays mood="pleased" line={CHIEF.done} />
+        <p className="solo-final__count" data-testid="final-count">{plural(game.survivors.length, 'case', 'cases')}</p>
+        <Sheet list={game.survivors} total={game.survivors.length} />
+        <div className="solo-final__keep">
+          <ToyButton variant="primary" size="xl" icon="download" block disabled={busy} onClick={onExport}>{busy ? 'Préparation…' : 'Garder ma BD'}</ToyButton>
+          <p className="hint">{exported ? 'BD exportée ✓ Tu peux la garder une autre fois si tu veux.' : 'Cette BD disparaît quand tu quittes cet écran : garde-la en image (PNG).'}</p>
+        </div>
         <div className="row-buttons">
-          <ToyButton variant="primary" icon="download" disabled={busy} onClick={() => void exportSheet()}>{busy ? 'Préparation…' : 'Exporter ma BD'}</ToyButton>
           <ToyButton variant="soft" icon="rotate" onClick={onReplay}>Rejouer</ToyButton>
           <ToyButton variant="ghost" icon="home" onClick={onHome}>Retour à l’accueil</ToyButton>
         </div>
-        <p className="hint">Cette BD n’existe que sur cet écran: elle disparaît quand tu le quittes. Exporte-la si tu veux la garder.</p>
         {error && <p className="imp-notice imp-notice--error" role="alert">{error}</p>}
       </div>
     </>
@@ -301,7 +369,11 @@ function Final({ game, onReplay, onHome }: { game: G; onReplay: () => void; onHo
 function SoloPlay({ cases, onReplay }: { cases: number; onReplay: () => void }) {
   const [game, setGame] = useState<G>(() => newSoloGame<SoloDrawing>(cases, systemRng));
   const ref = useRef(game);
-  const [leaving, setLeaving] = useState(false);
+  // `leaving`: ce que le joueur tentait de faire quand on lui demande confirmation.
+  const [leaving, setLeaving] = useState<null | 'quit' | 'home' | 'replay'>(null);
+  const [exported, setExported] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const guardOff = useRef(false);
   const toRelease = useRef<SoloDrawing[]>([]);
   const jokerSeen = useRef(false);
@@ -326,7 +398,9 @@ function SoloPlay({ cases, onReplay }: { cases: number; onReplay: () => void }) 
     for (const d of toRelease.current.splice(0)) d.release();
   }, []);
 
-  useLeaveGuard(!isOver(game), () => setLeaving(true), guardOff);
+  // En cours de partie, ou BD terminée mais pas encore gardée: quitter demande confirmation.
+  const unsaved = game.phase === 'done' && !exported;
+  useLeaveGuard(!isOver(game) || unsaved, () => setLeaving(game.phase === 'done' ? 'home' : 'quit'), guardOff);
 
   const abandon = () => {
     guardOff.current = true;
@@ -335,20 +409,44 @@ function SoloPlay({ cases, onReplay }: { cases: number; onReplay: () => void }) 
     ref.current = next;
     setGame(next);
     toRelease.current.push(...dropped);
-    setLeaving(false);
+    setLeaving(null);
     go({ name: 'home' });
   };
   const home = () => {
     guardOff.current = true;
+    setLeaving(null);
     go({ name: 'home' });
   };
+  const replay = () => {
+    guardOff.current = true;
+    setLeaving(null);
+    onReplay();
+  };
+  const askHome = () => (unsaved ? setLeaving('home') : home());
+  const askReplay = () => (unsaved ? setLeaving('replay') : replay());
+
+  const exportSheet = async () => {
+    setExportBusy(true);
+    setExportError(null);
+    try {
+      const g = ref.current;
+      const images = await Promise.all(g.survivors.map((d) => createImageBitmap(new Blob([d.png as BlobPart], { type: 'image/png' }))));
+      download(await sheetPng(images, g.theme, [], 'Une BD Cases Impro dessinée en solo.'), `cases-impro-solo-${safeName(g.theme)}.png`);
+      setExported(true);
+    } catch {
+      setExportError('L’export n’a pas pu être préparé: réessaie.');
+    } finally {
+      setExportBusy(false);
+    }
+  };
+
   const validate = (png: Uint8Array) => act((g) => submitDrawing(g, new SoloDrawing(png), systemRng));
   const accept = () => {
     const step = ref.current.step;
     if (step && ref.current.phase === 'verdict') toRelease.current.push((step.winner === 'pile' ? step.face : step.pile)!);
     act((g) => acceptVerdict(g, systemRng));
   };
-  const quit = () => setLeaving(true);
+  const quit = () => setLeaving('quit');
 
   let screen: ReactNode;
   switch (game.phase) {
@@ -383,28 +481,36 @@ function SoloPlay({ cases, onReplay }: { cases: number; onReplay: () => void }) 
       screen = <DrawStep key="final" game={game} label="conclusion libre" line={CHIEF.last} onValidate={validate} onQuit={quit} />;
       break;
     case 'done':
-      screen = <Final game={game} onReplay={onReplay} onHome={home} />;
+      screen = <Final game={game} exported={exported} busy={exportBusy} error={exportError} onExport={() => void exportSheet()} onReplay={askReplay} onHome={askHome} />;
       break;
     default:
       screen = null;
   }
 
+  const finished = game.phase === 'done';
   return (
     <>
       {screen}
       <ToyDialog
-        open={leaving}
-        title="Quitter la partie ?"
+        open={leaving !== null}
+        title={finished ? 'Quitter sans garder ta BD ?' : 'Quitter la partie ?'}
         tone="error"
-        onClose={() => setLeaving(false)}
+        onClose={() => setLeaving(null)}
         actions={
-          <>
-            <ToyButton variant="primary" onClick={() => setLeaving(false)}>Continuer à jouer</ToyButton>
-            <ToyButton variant="danger" onClick={abandon}>Abandonner la partie</ToyButton>
-          </>
+          finished ? (
+            <>
+              <ToyButton variant="primary" icon="download" disabled={exportBusy} onClick={() => void exportSheet().then(() => setLeaving(null))}>Garder ma BD</ToyButton>
+              <ToyButton variant="danger" onClick={leaving === 'replay' ? replay : home}>{leaving === 'replay' ? 'Recommencer quand même' : 'Quitter quand même'}</ToyButton>
+            </>
+          ) : (
+            <>
+              <ToyButton variant="primary" onClick={() => setLeaving(null)}>Continuer à jouer</ToyButton>
+              <ToyButton variant="danger" onClick={abandon}>Abandonner la partie</ToyButton>
+            </>
+          )
         }
       >
-        <p className="plain-text">Si tu quittes cette partie, ta BD sera définitivement perdue.</p>
+        <p className="plain-text">{finished ? 'Ta BD n’est pas enregistrée : elle disparaît pour de bon dès que tu quittes cet écran.' : 'Si tu quittes cette partie, ta BD sera définitivement perdue.'}</p>
       </ToyDialog>
     </>
   );

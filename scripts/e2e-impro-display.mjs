@@ -15,10 +15,11 @@ const PORT = 5196;
 const BASE = `http://localhost:${PORT}/`;
 mkdirSync(SHOTS, { recursive: true });
 
-const fake = await startFakeSupabase(54323);
+const FAKE_PORT = Number(process.env.FAKE_PORT ?? 54323);
+const fake = await startFakeSupabase(FAKE_PORT);
 const vite = spawn('npx', ['vite', '--port', String(PORT), '--strictPort', '--host', 'localhost'], {
   cwd: ROOT,
-  env: { ...process.env, VITE_SUPABASE_URL: 'http://localhost:54323', VITE_SUPABASE_PUBLISHABLE_KEY: 'fake-anon-key' },
+  env: { ...process.env, VITE_SUPABASE_URL: `http://localhost:${FAKE_PORT}`, VITE_SUPABASE_PUBLISHABLE_KEY: 'fake-anon-key' },
   stdio: 'ignore',
 });
 for (let i = 0; i < 60; i++) {

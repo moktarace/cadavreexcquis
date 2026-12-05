@@ -97,7 +97,7 @@ await step('« Jouer en Multi asynchrone »: le stylet est disponible tout de su
   const ids = (await fake.db.query("select id from profiles where nickname in ('Lou', 'Max', 'Zoé')")).rows;
   if (ids.length !== 3) throw new Error(`${ids.length} profils`);
   for (const { id } of ids) await fake.db.query("insert into push_subscriptions(user_id, endpoint, p256dh, auth) values ($1, $2, 'k', 'a')", [id, `https://push.example/${id}`]);
-  await seen(u1.page, 'Jouer en Multi asynchrone');
+  await seen(u1.page, 'Ensemble, chacun à son rythme.');
   await shot(u1.page, '01-accueil-async');
   await tap(u1.page, 'Jouer en Multi asynchrone');
   await u1.page.waitForURL(/#\/game\//, T);
