@@ -4,8 +4,9 @@ import { previewPng } from '../editor/export';
 import { EditorSession } from '../editor/session';
 import { EditorWorkspace } from '../editor/ui/EditorWorkspace';
 import { download, safeName, sheetPng } from '../impro/exports';
-import { Coin, PixelIcon, ScreenHeader, ToyButton, ToyDialog } from '../ui';
+import { Briefing, BriefingRecap, Coin, PixelIcon, ScreenHeader, ToyButton, ToyDialog } from '../ui';
 import { ChiefSays, FamilyIcon, type Mood } from './art';
+import { BRIEFING, caseOf, faceLine, pileLine, stepId } from './briefings';
 import { boardColumns } from './config';
 import { SoloDrawing } from './drawing';
 import {
@@ -219,9 +220,75 @@ function Constraints({ game, onBegin, onQuit }: { game: G; onBegin: () => void; 
         ))}
       </div>
       <div className="solo-cta">
-        <ToyButton variant="primary" size="xl" icon="pencil" block onClick={onBegin}>Dessiner {sideLabel('pile')}</ToyButton>
-        <p className="hint">Tu dessineras {sideLabel('face')} juste après.{last ? ' Ensuite: la dernière case.' : ''}</p>
+        <ToyButton variant="primary" size="xl" icon="pencil" block onClick={onBegin}>Commencer par {sideLabel('pile')}</ToyButton>
+        <p className="hint">Tu dessineras les deux, {sideLabel('pile')} puis {sideLabel('face')}.{last ? ' Ensuite: la dernière case.' : ''}</p>
       </div>
+    </Frame>
+  );
+}
+
+/** Lancement de la partie: le thème réellement tiré, la première case libre. Aucun nouveau tirage à la confirmation. */
+function LaunchBriefing({ game, onReady, onQuit }: { game: G; onReady: () => void; onQuit: () => void }) {
+  return (
+    <Frame title="Solo" subtitle={`${game.format.cases} cases`} onQuit={onQuit}>
+      <Briefing
+        theme={game.theme}
+        step={`${caseOf(game)} — ${BRIEFING.intro.name}`}
+        lead={<ChiefSays mood="neutral" line={BRIEFING.intro.chief} />}
+        onReady={onReady}
+      >
+        <SoloBoard survivors={game.survivors} total={game.format.cases} current={game.position} />
+        <ul className="bf-lines">{BRIEFING.intro.lines.map((l) => <li key={l}>{l}</li>)}</ul>
+      </Briefing>
+    </Frame>
+  );
+}
+
+/** Briefing d'une proposition: Pile (1/2) puis Face (2/2) repartent de la MÊME dernière case survivante. */
+function SideBriefing({ game, side, onReady, onQuit }: { game: G; side: Side; onReady: () => void; onQuit: () => void }) {
+  const k = game.step!.constraints[side === 'pile' ? 0 : 1];
+  const last = game.survivors.length;
+  const survivor = game.survivors[last - 1]!;
+  const pile = side === 'pile';
+  return (
+    <Frame title={game.theme} onQuit={onQuit}>
+      <Briefing
+        eyebrow="Solo"
+        step={`${caseOf(game)} — Proposition ${sideLabel(side)} (${pile ? 1 : 2}/2)`}
+        onReady={onReady}
+        lead={pile ? undefined : (
+          <p className="bf-locked" role="status"><PixelIcon name="lock" size={22} /><span><strong>Proposition {sideLabel('pile')} validée !</strong> Elle est verrouillée.</span></p>
+        )}
+      >
+        <ChiefSays mood={pile ? 'stern' : 'neutral'} line={pile ? pileLine(game.position) : faceLine(game.position)} />
+        <BriefingRecap caption={`Dernière case survivante : case ${last}`}>
+          <img src={survivor.url} alt={`Dernière case survivante, case ${last}`} />
+        </BriefingRecap>
+        <h3 className="bf-label">Ta contrainte</h3>
+        <section className={`solo-card solo-card--${side} bf-constraint`} data-side={side} aria-label={`${sideLabel(side)}, proposition ${letterOf(side)}`}>
+          <span className={`solo-badge solo-badge--${side}`}>{sideLabel(side)}</span>
+          <FamilyIcon family={k.family} size={60} />
+          <p className="solo-card__rule">{k.text}</p>
+        </section>
+        <p className="hint">{pile ? `Tu dessineras ${sideLabel('face')} juste après.` : 'Repars de la dernière case survivante et imagine une autre suite.'}</p>
+      </Briefing>
+    </Frame>
+  );
+}
+
+/** Dernière case: une seule proposition, aucune contrainte, aucune pièce. */
+function FinalBriefing({ game, onReady, onQuit }: { game: G; onReady: () => void; onQuit: () => void }) {
+  const last = game.survivors.length;
+  const survivor = game.survivors[last - 1]!;
+  return (
+    <Frame title={game.theme} onQuit={onQuit}>
+      <Briefing eyebrow="Solo" step={BRIEFING.final.title} onReady={onReady} lead={<ChiefSays mood="stern" line={BRIEFING.final.chief} />}>
+        <SoloBoard survivors={game.survivors} total={game.format.cases} current={game.position} />
+        <BriefingRecap caption={`Dernière case survivante : case ${last}`}>
+          <img src={survivor.url} alt={`Dernière case survivante, case ${last}`} />
+        </BriefingRecap>
+        <ul className="bf-lines bf-lines--points">{BRIEFING.final.points.map((p) => <li key={p}><PixelIcon name="check" size={18} />{p}</li>)}</ul>
+      </Briefing>
     </Frame>
   );
 }
@@ -377,6 +444,8 @@ function SoloPlay({ cases, onReplay }: { cases: number; onReplay: () => void }) 
   const guardOff = useRef(false);
   const toRelease = useRef<SoloDrawing[]>([]);
   const jokerSeen = useRef(false);
+  // Étape de dessin dont le briefing est confirmé (état de présentation, jamais enregistré).
+  const [ready, setReady] = useState<string | null>(null);
 
   // Une action illégale (double clic, rejeu) est ignorée: l'état reste celui du moteur.
   const act = (fn: (g: G) => G) => {
@@ -447,11 +516,17 @@ function SoloPlay({ cases, onReplay }: { cases: number; onReplay: () => void }) 
     act((g) => acceptVerdict(g, systemRng));
   };
   const quit = () => setLeaving('quit');
+  // Le briefing précède chaque éditeur; une fois confirmé pour CETTE étape, l'éditeur reste monté jusqu'à la validation.
+  const id = stepId(game);
+  const briefed = id !== null && ready === id;
+  const confirm = () => setReady(id);
 
   let screen: ReactNode;
   switch (game.phase) {
     case 'draw_intro':
-      screen = <DrawStep key="intro" game={game} label="introduction libre" line={CHIEF.theme} onValidate={validate} onQuit={quit} />;
+      screen = briefed
+        ? <DrawStep key="intro" game={game} label="introduction libre" line={CHIEF.theme} onValidate={validate} onQuit={quit} />
+        : <LaunchBriefing key="b-intro" game={game} onReady={confirm} onQuit={quit} />;
       break;
     case 'constraints':
       screen = <Constraints key={`c${game.position}`} game={game} onBegin={() => act(beginDrawing)} onQuit={quit} />;
@@ -460,7 +535,7 @@ function SoloPlay({ cases, onReplay }: { cases: number; onReplay: () => void }) 
     case 'draw_b': {
       const side: Side = game.phase === 'draw_a' ? 'pile' : 'face';
       const rule = game.step!.constraints[side === 'pile' ? 0 : 1].text;
-      screen = <DrawStep key={`${game.position}${side}`} game={game} label={`proposition ${letterOf(side)}`} side={side} rule={rule} line={game.phase === 'draw_a' ? CHIEF.constraints : CHIEF.keepOne} onValidate={validate} onQuit={quit} />;
+      screen = !briefed ? <SideBriefing key={`b-${id}`} game={game} side={side} onReady={confirm} onQuit={quit} /> : <DrawStep key={`${game.position}${side}`} game={game} label={`proposition ${letterOf(side)}`} side={side} rule={rule} line={game.phase === 'draw_a' ? CHIEF.constraints : CHIEF.keepOne} onValidate={validate} onQuit={quit} />;
       break;
     }
     case 'flip':
@@ -478,7 +553,9 @@ function SoloPlay({ cases, onReplay }: { cases: number; onReplay: () => void }) 
       );
       break;
     case 'draw_final':
-      screen = <DrawStep key="final" game={game} label="conclusion libre" line={CHIEF.last} onValidate={validate} onQuit={quit} />;
+      screen = briefed
+        ? <DrawStep key="final" game={game} label="conclusion libre" line={CHIEF.last} onValidate={validate} onQuit={quit} />
+        : <FinalBriefing key="b-final" game={game} onReady={confirm} onQuit={quit} />;
       break;
     case 'done':
       screen = <Final game={game} exported={exported} busy={exportBusy} error={exportError} onExport={() => void exportSheet()} onReplay={askReplay} onHome={askHome} />;

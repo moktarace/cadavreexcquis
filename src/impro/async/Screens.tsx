@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { go } from '../../app/router';
 import { ensureSession } from '../../backend/api';
 import { getStatus } from '../../push/client';
-import { PixelIcon, ToyButton, ToyDialog } from '../../ui';
+import { Briefing, BriefingRecap, PixelIcon, ToyButton, ToyDialog } from '../../ui';
 import { castVote, leaveGame } from '../api';
 import { CoinReplay } from '../CoinVerdict';
 import { ExportPanel, exportSheet } from '../ExportPanel';
@@ -14,7 +14,7 @@ import { followUpText, methodNote, type NotifState } from '../steps';
 import { SoloFallback, useAgain } from './actions';
 import { AsyncBoard, ImageZoom, ZoomableImage } from './Board';
 import type { Ctx } from './ctx';
-import { deletionIn, namesLine, recruitingHint, seatsOf, sentLine, waitingHeadline, type Discovery } from './progress';
+import { deletionIn, drawBrief, namesLine, recruitingHint, seatsOf, sentLine, waitingHeadline, type Discovery } from './progress';
 import './async.css';
 
 const toGames = () => go({ name: 'games' });
@@ -90,12 +90,53 @@ function Discover({ view, images, offset, d, onContinue }: Ctx & { d: Discovery;
       {latest.coin && <CoinReplay coin={latest.coin} winner={latest.label} />}
       {d.several && <p className="imp-notice" role="status">{d.several}</p>}
       <AsyncBoard cases={view.cases} total={view.total_cases} current={view.position} images={images} highlight={d.fresh.map((c) => c.position)} />
+      {d.finalCase && (
+        <section className="as-final" aria-label="Dernière case">
+          <h3 className="as-final__title">À toi de proposer une fin !</h3>
+          <p>Plusieurs dessinateurs peuvent proposer leur conclusion : la case finale est choisie comme pour les autres cases.</p>
+        </section>
+      )}
       <div className="as-cta">
         <ToyButton variant="primary" size="xl" icon={view.my_action === 'vote' ? 'eye' : 'pencil'} block onClick={onContinue}>{d.cta}</ToyButton>
         {view.deadline_at && <p className="hint as-cta__time">Fin du tour dans <Timer view={view} offset={offset} /></p>}
         <RoundsButton view={view} images={images} />
       </div>
       <ImageZoom open={hero} title={`Case ${latest.position} sur ${view.total_cases}`} path={latest.image_path} images={images} alt={`Case ${latest.position}`} caption={`Dessinée par ${latest.author}`} onClose={() => setHero(false)} />
+    </div>
+  );
+}
+
+// ───────────── Briefing avant l'éditeur ─────────────
+
+/** Avant le premier dessin (ou une case dont le verdict est déjà connu): contexte et rôle du joueur, puis « Je suis prêt ! ». Aucun appel serveur. */
+function DrawBriefing({ view, images, offset, onReady }: Ctx & { onReady: () => void }) {
+  const b = drawBrief(view);
+  const last = view.cases.at(-1);
+  const [zoom, setZoom] = useState(false);
+  const first = b.kind === 'first';
+  return (
+    <div className="as-screen as-brief">
+      <Briefing eyebrow={b.eyebrow} theme={first ? view.theme ?? undefined : undefined} step={b.title} onReady={onReady}>
+        {first ? (
+          <>
+            <ul className="bf-lines">{b.lines.map((l) => <li key={l}>{l}</li>)}</ul>
+            {b.recruit && <p className="hint">{b.recruit}</p>}
+          </>
+        ) : (
+          <>
+            <p className="as-sub">{view.theme}</p>
+            <AsyncBoard cases={view.cases} total={view.total_cases} current={view.position} images={images} />
+            {last && (
+              <BriefingRecap caption={`Dernière case survivante : case ${last.position}, par ${last.author}`}>
+                <ZoomableImage path={last.image_path} images={images} alt={`Dernière case survivante, case ${last.position}`} label="Agrandir la dernière case survivante" onOpen={() => setZoom(true)} />
+              </BriefingRecap>
+            )}
+            <ul className="bf-lines">{b.lines.map((l) => <li key={l}>{l}</li>)}</ul>
+          </>
+        )}
+        {view.deadline_at ? <p className="hint">Fin du tour dans <Timer view={view} offset={offset} /></p> : view.recruiting ? <p className="hint">Pas de chronomètre : prends ton temps, la partie t’attend.</p> : null}
+      </Briefing>
+      {last && <ImageZoom open={zoom} title={`Case ${last.position} sur ${view.total_cases}`} path={last.image_path} images={images} alt={`Case ${last.position}`} caption={`Dessinée par ${last.author}`} onClose={() => setZoom(false)} />}
     </div>
   );
 }
@@ -312,12 +353,13 @@ function Ended({ view, images }: Ctx) {
 }
 
 /** Écrans d'une partie asynchrone (le Live garde les siens): découverte du verdict au retour (`found`), attente, vote, fin. */
-export function AsyncBody({ ctx, found, onContinue, onResume, lobby }: {
-  ctx: Ctx; found: Discovery | null; onContinue: () => void; onResume: () => void; lobby: ReactNode;
+export function AsyncBody({ ctx, found, brief, onContinue, onResume, lobby }: {
+  ctx: Ctx; found: Discovery | null; /** Briefing à confirmer avant l'éditeur (nul s'il n'y en a pas). */ brief: (() => void) | null; onContinue: () => void; onResume: () => void; lobby: ReactNode;
 }) {
   const { view } = ctx;
   if (view.step === 'lobby') return <>{lobby}</>;
   if (found) return <Discover {...ctx} d={found} onContinue={onContinue} />;
+  if (brief && view.step === 'drawing') return <DrawBriefing {...ctx} onReady={brief} />;
   switch (view.step) {
     case 'drawing': {
       const mine = view.my_proposal && view.my_proposal.position === view.position;

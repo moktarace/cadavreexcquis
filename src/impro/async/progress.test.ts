@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { ImproCase, ImproSummary, ImproView } from '../types';
-import { asyncSections, cardInfo, deletionIn, discovery, durationText, hasNewResult, namesLine, recruitingHint, resolvedCount, seatsOf, sentLine, waitingHeadline } from './progress';
+import { asyncSections, cardInfo, deletionIn, discovery, drawBrief, durationText, hasNewResult, namesLine, recruitingHint, resolvedCount, seatsOf, sentLine, waitingHeadline } from './progress';
 import { markSeen, seenCount } from './seen';
 
 const summary = (o: Partial<ImproSummary> = {}): ImproSummary => ({
@@ -117,11 +117,13 @@ describe('après l\'envoi d\'un dessin', () => {
 });
 
 describe('découverte du verdict au retour', () => {
-  const base = (cases: ImproCase[], mineId: string | null, action: ImproView['my_action'] = 'draw') => ({
+  const base = (cases: ImproCase[], mineId: string | null, action: ImproView['my_action'] = 'draw', position = cases.length + 1, total = 4) => ({
     cases,
     my_action: action,
+    position,
+    total_cases: total,
     proposals: cases.map((c) => ({ id: c.proposal_id, position: c.position, label: 'A', image_path: c.image_path, mine: c.proposal_id === mineId, author: 'Lou', votes: null, selected: true })),
-  }) as unknown as Pick<ImproView, 'cases' | 'proposals' | 'my_action'>;
+  }) as unknown as Pick<ImproView, 'cases' | 'proposals' | 'my_action' | 'position' | 'total_cases'>;
 
   it('rien à découvrir: aucun écran intermédiaire', () => {
     expect(discovery(base([], null), 0)).toBeNull();
@@ -141,6 +143,13 @@ describe('découverte du verdict au retour', () => {
 
   it('un vote ouvert: le bouton mène aux nouvelles propositions', () => {
     expect(discovery(base([caze(1)], null, 'vote'), 0)!.cta).toBe('Découvrir les nouvelles propositions');
+  });
+
+  it('dernière case: le bouton propose une fin, sans changer la découverte', () => {
+    const d = discovery(base([caze(1), caze(2), caze(3)], null, 'draw', 4, 4), 2)!;
+    expect(d).toMatchObject({ finalCase: true, cta: 'Dessiner la fin' });
+    expect(discovery(base([caze(1)], null, 'draw', 2, 4), 0)!).toMatchObject({ finalCase: false, cta: 'Dessiner la suite' });
+    expect(discovery(base([caze(1), caze(2), caze(3)], null, 'vote', 4, 4), 2)!.finalCase).toBe(false);
   });
 
   it('plusieurs cases pendant l\'absence: un résumé, pas plusieurs animations', () => {
@@ -166,5 +175,33 @@ describe('repère local des verdicts découverts', () => {
     expect(seenCount('abc')).toBe(2);
     markSeen('abc', 3);
     expect(seenCount('abc')).toBe(3);
+  });
+});
+
+describe('briefing avant d\'ouvrir l\'éditeur', () => {
+  const v = (o: Record<string, unknown> = {}) => ({
+    position: 1, total_cases: 4, cases: [], recruiting: true, max_players: 3, deadline_at: null, counts: { players: 1, submitted: 0, voted: 0, proposals: 0 }, ...o,
+  }) as unknown as Parameters<typeof drawBrief>[0];
+
+  it('premier dessin: vrai nombre de cases, vraies informations de recrutement, jamais de participant inventé', () => {
+    const b = drawBrief(v());
+    expect(b).toMatchObject({ kind: 'first', eyebrow: 'MULTI ASYNCHRONE — CASE 1/4' });
+    expect(b.lines[1]).toBe('Une seule proposition deviendra la case survivante.');
+    expect(b.recruit).toBe('Tu es le premier dessinateur de cette partie. Il reste 2 places : d’autres peuvent rejoindre. Tu peux commencer sans les attendre.');
+    expect(drawBrief(v({ counts: { players: 2, submitted: 1, voted: 0, proposals: 0 }, deadline_at: 'x' })).recruit).toContain('2 dessinateurs sont déjà dans la partie. Il reste 1 place : d’autres peuvent rejoindre avant la fin du délai.');
+    expect(drawBrief(v({ counts: { players: 3, submitted: 0, voted: 0, proposals: 0 } })).recruit).toContain('La table est complète.');
+    expect(drawBrief(v({ recruiting: false })).recruit).toBeNull();
+  });
+
+  it('case suivante déjà découverte: contexte compact', () => {
+    const b = drawBrief(v({ position: 3, cases: [caze(1), caze(2)] }));
+    expect(b).toMatchObject({ kind: 'next', title: 'Case 3 sur 4 à dessiner', recruit: null });
+  });
+
+  it('dernière case de la BD collective: plusieurs conclusions possibles, règles de sélection habituelles', () => {
+    const b = drawBrief(v({ position: 4, cases: [caze(1), caze(2), caze(3)] }));
+    expect(b).toMatchObject({ kind: 'final', title: 'À toi de proposer une fin !' });
+    expect(b.lines.join(' ')).toContain('plusieurs dessinateurs peuvent proposer leur conclusion');
+    expect(b.lines.join(' ')).not.toContain('pile ou face');
   });
 });

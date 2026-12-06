@@ -30,7 +30,8 @@ const browser = await chromium.launch();
 const MOBILE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
 const contexts = [];
 const newPhone = async () => { const ctx = await browser.newContext(MOBILE); contexts.push(ctx); return { ctx, page: await ctx.newPage() }; };
-const shot = (page, name) => page.screenshot({ path: `${SHOTS}/${name}.png` });
+// Les écrans apparaissent en fondu (200 ms): on attend la fin avant la capture.
+const shot = async (page, name) => { await page.waitForTimeout(350); await page.screenshot({ path: `${SHOTS}/${name}.png` }); };
 // STOP=n: s'arrête après n étapes (diagnostic d'une étape précise).
 const stopHere = () => { if (process.env.STOP && results.length >= Number(process.env.STOP)) { for (const r of results) console.log(r); process.exit(0); } };
 const step = async (name, fn) => {
@@ -55,12 +56,21 @@ const draw = async (page, seed = 0) => {
 };
 // `after`: ce que le joueur voit une fois son dessin envoyé (en recrutement: l'écran « Ta proposition est envoyée »).
 const sendDrawing = async (page, seed, after = 'Dessin envoyé') => {
+  await openEditor(page);
   await draw(page, seed);
   await tap(page, 'Envoyer ma case');
   await tap(page, 'Envoyer', page.getByRole('dialog'));
   await seen(page, after);
 };
 const SENT = 'Ta proposition est envoyée';
+// Premier dessin ou case déjà découverte: un briefing précède l'éditeur, « Je suis prêt ! » l'ouvre (idempotent si l'éditeur est déjà là).
+const CANVAS = 'canvas[aria-label^="Zone de dessin"]';
+const READY = (page) => page.getByRole('button', { name: 'Je suis prêt !', exact: true });
+const openEditor = async (page) => {
+  await READY(page).or(page.locator(CANVAS)).first().waitFor(T);
+  if (await READY(page).count()) await READY(page).tap(T);
+  await page.locator(CANVAS).waitFor(T);
+};
 // Le dernier votant voit directement le tour suivant (le résultat est calculé par le serveur): pas d'écran « Vote enregistré ».
 const vote = async (page, last = false) => {
   await seen(page, 'Quelle case doit survivre');
@@ -121,11 +131,24 @@ await step('« Jouer en Multi asynchrone »: le stylet est disponible tout de su
   await shot(u1.page, '01-accueil-async');
   await tap(u1.page, 'Jouer en Multi asynchrone');
   await u1.page.waitForURL(/#\/game\//, T);
-  await u1.page.locator('canvas[aria-label^="Zone de dessin"]').waitFor(T);
+  // Briefing avant l'éditeur: thème réel, vrai nombre de cases, vraies informations de recrutement; aucun salon d'attente.
+  await seen(u1.page, 'TON THÈME');
+  await seen(u1.page, 'MULTI ASYNCHRONE — CASE 1/4');
+  await seen(u1.page, 'Une seule proposition deviendra la case survivante.');
+  await seen(u1.page, 'Tu es le premier dessinateur de cette partie. Il reste 2 places');
+  if (await u1.page.locator(CANVAS).count()) throw new Error('éditeur ouvert avant le briefing');
   if (await u1.page.getByText('On attend les dessinateurs').count()) throw new Error('un salon d\'attente est apparu');
   const g = await game();
   const n = (await fake.db.query('select count(*)::int n from impro_players where game_id = $1', [g.id])).rows[0].n;
   if (g.status !== 'drawing' || !g.recruiting || n !== 1) throw new Error(JSON.stringify([g, n]));
+  const theme = (await u1.page.locator('.bf-theme strong').innerText()).trim();
+  if (theme !== (await fake.db.query('select theme from impro_games where id = $1', [g.id])).rows[0].theme) throw new Error('thème du briefing différent de la partie');
+  await shot(u1.page, '30-briefing-premier-dessin');
+  const gamesBefore = Number((await fake.db.query("select count(*)::int n from impro_games where mode = 'async'")).rows[0].n);
+  // Double clic sur « Je suis prêt ! »: l'éditeur s'ouvre, aucune nouvelle recherche de partie.
+  await READY(u1.page).evaluate((el) => { el.click(); el.click(); });
+  await u1.page.locator(CANVAS).waitFor(T);
+  if (Number((await fake.db.query("select count(*)::int n from impro_games where mode = 'async'")).rows[0].n) !== gamesBefore) throw new Error('le briefing a relancé le matchmaking');
   gameId = g.id;
   gameUrl = u1.page.url();
   await seen(u1.page, 'Pas de chronomètre');
@@ -144,7 +167,7 @@ await step('après l\'envoi: « Ta proposition est envoyée », la recherche con
   await shot(u1.page, '03-proposition-envoyee');
   await tap(u1.page, 'Dessiner encore');
   await u1.page.waitForURL((u) => u.href.includes('#/game/') && u.href !== gameUrl, T);
-  await u1.page.locator('canvas[aria-label^="Zone de dessin"]').waitFor(T);
+  await openEditor(u1.page);
   const games = (await fake.db.query("select id, (select count(*)::int from impro_proposals x where x.game_id = g.id) d from impro_games g where mode = 'async' order by created_at")).rows;
   if (games.length !== 2 || games[0].id !== gameId || games[0].d !== 1 || games[1].d !== 0) throw new Error(JSON.stringify(games));
   await u1.page.goto(gameUrl);
@@ -153,7 +176,7 @@ await step('après l\'envoi: « Ta proposition est envoyée », la recherche con
 await step('deux autres joueurs appuient en même temps: ils rejoignent la partie qui a déjà un dessin, et dessinent aussitôt', async () => {
   await Promise.all([u2, u3].map((p) => tap(p.page, 'Jouer en Multi asynchrone')));
   for (const p of [u2, u3]) await p.page.waitForURL(/#\/game\//, T);
-  for (const p of [u2, u3]) await p.page.locator('canvas[aria-label^="Zone de dessin"]').waitFor(T);
+  for (const p of [u2, u3]) await openEditor(p.page);
   for (const p of [u2, u3]) if (p.page.url() !== gameUrl) throw new Error('un joueur n\'a pas rejoint la partie existante');
   const n = (await fake.db.query('select count(*)::int n from impro_players where game_id = $1', [gameId])).rows[0].n;
   if (n !== 3) throw new Error(`${n} joueurs`);
@@ -186,7 +209,7 @@ await step('la case survivante est choisie automatiquement et le tour suivant d�
   const g = await game();
   if (g.position !== 2 || g.status !== 'drawing') throw new Error(JSON.stringify(g));
   for (const p of [u1, u2, u3]) await tap(p.page, 'Dessiner la suite');
-  for (const p of [u1, u2, u3]) await p.page.locator('canvas[aria-label^="Zone de dessin"]').waitFor(T);
+  for (const p of [u1, u2, u3]) await openEditor(p.page);
   const sent = u2.page;
   await sendDrawing(sent, 4, SENT);
   if ((await sent.locator('.as-board__slot.is-done').count()) !== 1) throw new Error('la case retenue doit apparaître dans la progression');
@@ -212,8 +235,10 @@ await step('le verdict attend le joueur: « La pièce a parlé ! », la case sur
   await tap(u1.page, 'Revoir le lancer');
   await seen(u1.page, `Proposition ${label}.`);
   await shot(u1.page, '05b-verdict-piece');
-  for (const p of [u1, u2, u3]) await tap(p.page, 'Dessiner la suite');
-  for (const p of [u1, u2, u3]) await p.page.locator('canvas[aria-label^="Zone de dessin"]').waitFor(T);
+  // Dernière case (3/3): le même bouton propose la fin.
+  for (const p of [u1, u2, u3]) await seen(p.page, 'À toi de proposer une fin !');
+  for (const p of [u1, u2, u3]) await p.page.getByRole('button', { name: 'Dessiner la fin', exact: true }).tap(T);
+  for (const p of [u1, u2, u3]) await openEditor(p.page);
   await sendDrawing(u1.page, 5, SENT);
   // Le dernier tour n'a qu'un dessin: retenu d'office, la BD se termine.
   await backdate();
@@ -250,7 +275,7 @@ await step('options avancées: cachées par défaut; un autre réglage supprime 
   await shot(p, '08-options-avancees');
   await tap(p, 'Jouer en Multi asynchrone');
   await p.waitForURL(/#\/game\//, T);
-  await p.locator('canvas[aria-label^="Zone de dessin"]').waitFor(T);
+  await openEditor(p);
   const rows = (await fake.db.query("select status, max_players, recruiting from impro_games where mode = 'async' order by created_at")).rows;
   if (rows.length !== 2 || rows[1].max_players !== 2 || rows[1].status !== 'drawing') throw new Error(JSON.stringify(rows));
 });
@@ -303,7 +328,7 @@ await step('vote: agrandir ne vote jamais, son dessin ne se choisit pas, confirm
   for (const [pg, name] of names) await nick(pg, name);
   await fake.db.query('delete from impro_games where mode = \'async\'');
   await Promise.all([v1, v2, v3].map((pg) => tap(pg, 'Jouer en Multi asynchrone')));
-  for (const pg of [v1, v2, v3]) await pg.locator('canvas[aria-label^="Zone de dessin"]').waitFor(T);
+  for (const pg of [v1, v2, v3]) await openEditor(pg);
   const gid = (await game()).id;
   await sendDrawing(v1, 1, SENT);
   await sendDrawing(v2, 2, SENT);
@@ -337,7 +362,7 @@ await step('confidentialité: avant la révélation, un joueur ne reçoit que so
   await nick(page, 'Dan');
   await fake.db.query('delete from impro_games where mode = \'async\'');
   await tap(page, 'Jouer en Multi asynchrone');
-  await page.locator('canvas[aria-label^="Zone de dessin"]').waitFor(T);
+  await openEditor(page);
   await sendDrawing(page, 4, SENT);
   await page.waitForTimeout(500);
   await tour(page, '20-envoyee');
@@ -363,7 +388,7 @@ await step('erreurs: liste injoignable (jouer en Solo en attendant, réessayer),
   await page.getByRole('button', { name: 'Jouer en Multi asynchrone', exact: true }).waitFor(T);
   // Une BD supprimée ne montre plus de miniatures obsolètes.
   await tap(page, 'Jouer en Multi asynchrone');
-  await page.locator('canvas[aria-label^="Zone de dessin"]').waitFor(T);
+  await openEditor(page);
   const url = page.url();
   await sendDrawing(page, 6, SENT);
   await ctx.route('**/storage/v1/object/sign/**', (r) => r.abort());
@@ -394,6 +419,52 @@ await step('limite de parties simultanées: message clair et accès à « Mes pa
   if (!blocked) throw new Error('aucune limite atteinte');
   await seen(page, 'trop de parties en cours');
   await shot(page, '15-limite-parties');
+});
+await step('dernière case: « À toi de proposer une fin ! », reprise compacte après actualisation, expiration pendant un briefing', async () => {
+  const { page: a } = await newPhone();
+  const { page: b } = await newPhone();
+  const { page: c } = await newPhone();
+  for (const [pg, name] of [[a, 'Gus'], [b, 'Hana'], [c, 'Ivo']]) await nick(pg, name);
+  await fake.db.query("delete from impro_games where mode = 'async'");
+  await Promise.all([a, b, c].map((pg) => tap(pg, 'Jouer en Multi asynchrone')));
+  for (const pg of [a, b, c]) await seen(pg, 'TON THÈME');
+  const gid = (await game()).id;
+  await fake.db.query('alter table impro_games disable trigger impro_games_guard');
+  await fake.db.query('update impro_games set total_cases = 2 where id = $1', [gid]);
+  await fake.db.query('alter table impro_games enable trigger impro_games_guard');
+  await sendDrawing(a, 1, SENT);
+  await sendDrawing(b, 2, SENT);
+  await sendDrawing(c, 3, 'Quelle case doit survivre');
+  await vote(a);
+  await vote(b);
+  await vote(c, true);
+  // Dernière case: le verdict est découvert d'abord, et le bouton propose la fin (pas d'autre briefing).
+  for (const pg of [a, b, c]) await seen(pg, 'À toi de proposer une fin !');
+  await seen(a, 'Plusieurs dessinateurs peuvent proposer leur conclusion');
+  if (await a.locator(CANVAS).count()) throw new Error('éditeur ouvert avant la découverte du verdict');
+  await shot(a, '31-derniere-case-decouverte');
+  await a.getByRole('button', { name: 'Dessiner la fin', exact: true }).tap(T);
+  await a.locator(CANVAS).waitFor(T);
+  if (await READY(a).count()) throw new Error('second briefing après la découverte');
+  await b.getByRole('button', { name: 'Dessiner la fin', exact: true }).tap(T);
+  await b.locator(CANVAS).waitFor(T);
+  // Actualisation pendant un dessin non envoyé: briefing compact (verdict déjà consulté), jamais un ancien verdict rejoué.
+  await b.reload();
+  await seen(b, 'MULTI ASYNCHRONE — CASE 2/2');
+  await seen(b, 'À toi de proposer une fin !');
+  await seen(b, 'Précédemment…');
+  await seen(b, 'Fin du tour dans');
+  if (await b.getByText('Ta case a survécu').count() || await b.getByText('Découvre la suite').count()) throw new Error('ancien verdict rejoué');
+  if (await b.locator(CANVAS).count()) throw new Error('éditeur ouvert avant le briefing compact');
+  await shot(b, '32-briefing-compact-derniere-case');
+  // La partie avance pendant le briefing: Gus publie sa fin, l'échéance tombe, la BD est terminée.
+  await a.locator(CANVAS).waitFor(T);
+  await sendDrawing(a, 4, SENT);
+  await backdate();
+  await cron();
+  await seen(b, 'Votre BD est née !');
+  if (await b.locator(CANVAS).count() || (await READY(b).count())) throw new Error('éditeur ou briefing après la fin de la partie');
+  if ((await fake.db.query("select count(*)::int n from impro_proposals where game_id = $1 and position = 2", [gid])).rows[0].n !== 1) throw new Error('aucune proposition ne devait être envoyée après l\'expiration');
 });
 await step('jamais de contact avec un vrai Supabase', async () => {
   if (fake.log.some((l) => /supabase\.co/.test(l))) throw new Error('requête vers un vrai Supabase');

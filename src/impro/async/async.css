@@ -104,3 +104,14 @@
 
 @media (prefers-reduced-motion: reduce) { .as-kicker, .as-board__slot.is-current .as-board__empty { animation: none; } }
 .gc__thumbs--sheet > :first-child { grid-column: auto; }
+
+/* Briefings asynchrones et dernière case */
+.as-brief .bf-recap { margin: 0; }
+.as-final { display: grid; gap: 4px; padding: 10px 14px; border: 3px solid var(--ink); border-radius: var(--radius-m); background: var(--yellow-soft); color: var(--ink); }
+.as-final > * { margin: 0; }
+.as-final__title { font: 900 1.1rem var(--font-body); }
+.as-final p { font: 700 0.9rem / 1.35 var(--font-body); }
+
+/* Transition douce à l'arrivée d'un écran de partie (une seule fois: les mises à jour du serveur ne le rejouent pas) */
+.as-screen { animation: bf-in 200ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .as-screen { animation: none; } }

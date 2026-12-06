@@ -34,9 +34,13 @@ export function PlayerScreen({ id }: { id: string }) {
   const seen = useSeenCount(view?.mode === 'async' ? view.id : null);
   const isAsync = !!view && view.mode === 'async' && view.is_player;
   const found = view && isAsync && view.status !== 'lobby' && (action === 'draw' || action === 'vote') ? discovery(view, seen) : null;
+  // Briefing « Je suis prêt ! » confirmé pour CETTE case de CETTE partie (état de présentation, jamais enregistré, aucun appel serveur).
+  const briefKey = view ? `${view.id}:${view.position}` : null;
+  const [briefed, setBriefed] = useState<string | null>(null);
+  const needsBrief = !!view && isAsync && !found && action === 'draw' && view.status === 'drawing' && briefed !== briefKey && declined !== view.position;
   useEffect(() => {
-    if (view && !found && action === 'draw' && view.status === 'drawing' && editing === null && declined !== view.position) setEditing(view.position);
-  }, [view, found, action, editing, declined]);
+    if (view && !found && !needsBrief && action === 'draw' && view.status === 'drawing' && editing === null && declined !== view.position) setEditing(view.position);
+  }, [view, found, needsBrief, action, editing, declined]);
   // Les verdicts affichés sans question (attente, fin) comptent comme découverts.
   useEffect(() => {
     if (view && isAsync && !found && editing === null) markSeen(view.id, view.cases.length);
@@ -66,7 +70,7 @@ export function PlayerScreen({ id }: { id: string }) {
       {view.mode === 'async' ? (
         <>
           {view.step === 'lobby' && <Header {...ctx} />}
-          <AsyncBody ctx={ctx} found={found} onContinue={() => markSeen(view.id, view.cases.length)} onResume={() => setDeclined(null)} lobby={<Lobby {...ctx} />} />
+          <AsyncBody ctx={ctx} found={found} brief={needsBrief ? () => setBriefed(briefKey) : null} onContinue={() => { markSeen(view.id, view.cases.length); setBriefed(briefKey); }} onResume={() => setDeclined(null)} lobby={<Lobby {...ctx} />} />
         </>
       ) : (
         <>

@@ -57,6 +57,11 @@
 .solo-badge--pile { background: var(--solo-pile); color: #fff; }
 .solo-badge--face { background: var(--solo-face); color: var(--ink); }
 
+/* Briefing d'une proposition: la carte de la contrainte du moment */
+.solo .bf-constraint { max-width: 460px; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px 12px; }
+.solo .bf-constraint .solo-badge { grid-column: 1 / -1; }
+.solo .bf .solo-chief { margin-bottom: 2px; }
+
 /* Verdict: les deux dessins, la pièce au centre */
 .solo-versus--arena { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: 'pile face' 'coin coin'; align-items: start; }
 .solo-card--pile-slot { grid-area: pile; }
@@ -121,3 +126,9 @@
   .solo-joker.is-used .solo-joker__card { animation: none; opacity: 0.35; filter: grayscale(1); }
   .solo-card.is-loser { transition: none; }
 }
+
+/* Transitions courtes entre écrans (200-260 ms), désactivées en mouvement réduit */
+.solo .screen { animation: bf-in 200ms ease-out; }
+.solo-versus--cards .solo-card { animation: bf-pop 240ms var(--ease-bounce) backwards; }
+.solo-versus--cards .solo-card--face { animation-delay: 70ms; }
+@media (prefers-reduced-motion: reduce) { .solo .screen, .solo-versus--cards .solo-card { animation: none; } }

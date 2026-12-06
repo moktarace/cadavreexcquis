@@ -114,20 +114,61 @@ export interface Discovery {
   /** Plusieurs cases désignées pendant l'absence: résumé plutôt que plusieurs animations. */
   several: string | null;
   fresh: ImproCase[];
+  /** Le joueur doit proposer la fin de la BD collective. */
+  finalCase: boolean;
 }
 
 /** Le dernier verdict à découvrir au retour dans une partie, d'après les événements réellement survenus. */
-export function discovery(view: Pick<ImproView, 'cases' | 'proposals' | 'my_action'>, seen: number): Discovery | null {
+export function discovery(view: Pick<ImproView, 'cases' | 'proposals' | 'my_action' | 'position' | 'total_cases'>, seen: number): Discovery | null {
   const fresh = view.cases.filter((c) => c.position > seen);
   const latest = view.cases.at(-1);
   if (!latest || !fresh.length) return null;
   const mine = view.proposals.some((p) => p.id === latest.proposal_id && p.mine);
+  const finalCase = view.my_action === 'draw' && view.position >= view.total_cases;
   return {
     kicker: latest.coin ? COIN_TEXTS.spoke : null,
     title: mine ? 'Ta case a survécu !' : 'Découvre la suite de votre histoire !',
-    cta: view.my_action === 'vote' ? 'Découvrir les nouvelles propositions' : 'Dessiner la suite',
+    cta: view.my_action === 'vote' ? 'Découvrir les nouvelles propositions' : finalCase ? 'Dessiner la fin' : 'Dessiner la suite',
     several: fresh.length > 1 ? `Pendant ton absence, ${fresh.length} cases ont été désignées.` : null,
     fresh,
+    finalCase,
+  };
+}
+
+export type DrawBriefKind = 'first' | 'next' | 'final';
+
+export interface DrawBrief {
+  kind: DrawBriefKind;
+  eyebrow: string;
+  title: string;
+  lines: string[];
+  /** Vraies informations de recrutement (première case d'une partie ouverte), jamais de participants inventés. */
+  recruit: string | null;
+}
+
+/** Briefing avant d'ouvrir l'éditeur: première case, case suivante déjà découverte, ou conclusion de la BD collective. */
+export function drawBrief(view: Pick<ImproView, 'position' | 'total_cases' | 'cases' | 'recruiting' | 'counts' | 'max_players' | 'deadline_at'>): DrawBrief {
+  const eyebrow = `MULTI ASYNCHRONE — CASE ${view.position}/${view.total_cases}`;
+  if (view.cases.length === 0 && view.position === 1) {
+    const { players } = view.counts;
+    const places = Math.max(0, view.max_players - players);
+    const recruit = view.recruiting
+      ? `${players <= 1 ? 'Tu es le premier dessinateur de cette partie.' : `${players} dessinateurs sont déjà dans la partie.`} ${places > 0 ? `Il reste ${places} place${places > 1 ? 's' : ''} : d’autres peuvent rejoindre${view.deadline_at ? ' avant la fin du délai' : ''}.` : 'La table est complète.'} Tu peux commencer sans les attendre.`
+      : null;
+    return {
+      kind: 'first', eyebrow, title: 'Dessine la première case', recruit,
+      lines: ['Dessine la première case de votre histoire. Les autres dessinateurs proposeront leur propre version.', 'Une seule proposition deviendra la case survivante.'],
+    };
+  }
+  if (view.position >= view.total_cases) {
+    return {
+      kind: 'final', eyebrow, title: 'À toi de proposer une fin !', recruit: null,
+      lines: ['Dernière case de la BD : plusieurs dessinateurs peuvent proposer leur conclusion.', 'La case finale est choisie comme pour les autres cases.'],
+    };
+  }
+  return {
+    kind: 'next', eyebrow, title: `Case ${view.position} sur ${view.total_cases} à dessiner`, recruit: null,
+    lines: ['Repars de la dernière case survivante et dessine la suite de l’histoire.', 'Les autres dessinateurs proposent leur version : une seule deviendra la case survivante.'],
   };
 }
 

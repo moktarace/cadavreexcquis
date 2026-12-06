@@ -65,6 +65,7 @@ Aucune migration, aucune RPC, aucune table : le Solo n'utilise pas Supabase. Cod
 | `themes.ts` | Banque de thèmes `supabase/themes.json` embarquée dans l'application |
 | `drawing.ts` | Dessin validé en mémoire (PNG + adresse `blob:` révoquée à la libération) |
 | `SoloScreen.tsx`, `solo.css` | Écrans (réutilise l'éditeur partagé `EditorWorkspace`, `previewPng`, `sheetPng`) : cartes de contraintes, progression de la BD, verdict, Jokers, fin « C'est dans la boîte ! ». Styles limités à `.solo` |
+| `briefings.ts` | Briefings (états de présentation, jamais enregistrés): `stepId` identifie l'étape de dessin (type + case) et la confirmation « Je suis prêt ! » ne vaut que pour elle ; le moteur n'a aucune phase de plus |
 | `art.tsx` | Pixel art SVG : le Rédacteur en chef (5 expressions), une icône par famille de contrainte, petites scènes de l'accueil |
 
 **Garanties du moteur** : une proposition validée ne peut plus être modifiée ni remplacée ; la pièce ne se lance qu'après validation de A **et** B, une seule fois ; Pile = A, Face = B (`rng() < 0.5`) ; un Joker n'existe que si la partie en a (0, 1, 1, 2), un seul par verdict, il inverse le résultat sans nouveau tirage ; après confirmation du verdict la proposition perdante n'est plus référencée par l'état ; abandonner vide l'état.
@@ -141,6 +142,8 @@ Les parties privées (lobby), le live, l'éditeur, la suppression à 48 h et les
 | `progress.ts` | Logique pure testée : sections, texte d'état, pastille « nouveau », découverte du verdict, durée avant suppression |
 | `seen.ts` | Repère local `cl.improSeen.v1` : `{ identifiant de partie: nombre de verdicts découverts }`, rien d'autre ; non synchronisé entre appareils |
 | `actions.tsx` | « Rejouer / Dessiner encore » (nouvelle recherche selon les règles actuelles) et repli « Jouer en Solo en attendant » |
+
+**Briefings** : `Briefing` (`src/ui/Briefing.tsx`) présente une étape de dessin avant l'éditeur. En Multi asynchrone, `drawBrief` (première case, case suivante déjà découverte, conclusion de la BD collective) s'affiche tant que la confirmation n'est pas donnée pour `partie:case`, sans aucun appel réseau ; la découverte d'un verdict remplit déjà ce rôle (son bouton ouvre l'éditeur directement, « Dessiner la fin » pour la dernière case). Si la partie avance pendant un briefing, l'écran suit l'état réel du serveur et aucun éditeur ne s'ouvre pour une case expirée.
 
 Règle de découverte : au retour dans une partie (`my_action` = dessiner ou voter), si `cases.length` dépasse le repère local, le dernier verdict s'affiche d'abord ; l'éditeur ne s'ouvre qu'ensuite, et jamais pendant qu'un dessin est en cours. Les écrans d'attente et de fin marquent les verdicts comme découverts. Le serveur reste la source de vérité de l'état de la partie.
 
