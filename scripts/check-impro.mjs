@@ -1280,6 +1280,42 @@ await check('live, trois propositions: la régie ouvre le vote; égalité après
   const dd = await rpc('zoe', 'impro_get_display', [g.id]);
   if (JSON.stringify(dd.cases[0]) !== JSON.stringify(v.cases[0])) throw new Error('écran ≠ joueur');
 });
+await check('live à deux dessinateurs (l\'animateur dessine): chaque case se joue à pile ou face, jamais de vote, de la première à la dernière case', async () => {
+  const g = await lobby('live', 'alice', ['bob'], { total: 3 });
+  await rpc('alice', 'impro_host_step', [g.id, 'lobby']);
+  for (let pos = 1; pos <= 3; pos++) {
+    await submit('alice', g, pos); await submit('bob', g, pos);
+    await rpc('alice', 'impro_host_step', [g.id, 'drawing']);
+    let v = await view('bob', g.id);
+    if (v.step !== 'reveal' || v.counts.proposals !== 2) throw new Error(`case ${pos}: ${v.step}`);
+    await expectErr('ILLEGAL_PHASE', () => db.query('select public.impro_open_voting($1)', [g.id]));
+    await toss(g);
+    v = await view('bob', g.id);
+    if (v.step !== 'result' || v.cases.length !== pos || v.cases[pos - 1].coin?.reason !== 'two') throw new Error(`case ${pos}: ${v.step}`);
+    if ((await raw('select count(*)::int n from impro_votes where game_id = $1', [g.id]))[0].n !== 0) throw new Error('un vote existe');
+    await rpc('alice', 'impro_host_step', [g.id, 'result']);
+  }
+  const end = await view('alice', g.id);
+  if (end.status !== 'finished' || end.cases.length !== 3) throw new Error(end.status);
+});
+await check('live à quatre places avec seulement deux propositions: pile ou face sans vote; avec quatre propositions: vote normal', async () => {
+  const g = await lobby('live', 'alice', ['bob', 'chloe', 'dan'], { total: 2 });
+  if ((await view('alice', g.id)).max_players !== 4) throw new Error('quatre places attendues');
+  await rpc('alice', 'impro_host_step', [g.id, 'lobby']);
+  await submit('bob', g, 1); await submit('dan', g, 1);
+  await rpc('alice', 'impro_host_step', [g.id, 'drawing']);
+  let v = await view('chloe', g.id);
+  if (v.step !== 'reveal' || v.counts.proposals !== 2 || v.counts.players !== 4) throw new Error(`${v.step}`);
+  await toss(g);
+  v = await view('chloe', g.id);
+  if (v.step !== 'result' || v.cases[0].coin?.reason !== 'two' || v.cases[0].votes !== null) throw new Error(JSON.stringify(v.cases[0]));
+  await rpc('alice', 'impro_host_step', [g.id, 'result']);
+  for (const u of ['alice', 'bob', 'chloe', 'dan']) await submit(u, g, 2);
+  await rpc('alice', 'impro_host_step', [g.id, 'drawing']);
+  await toss(g);
+  v = await view('chloe', g.id);
+  if (v.step !== 'voting' || v.counts.proposals !== 4) throw new Error(`quatre propositions: ${v.step}`);
+});
 await check('live: aucun Joker ni choix du résultat pour la régie; le verdict ne se relance pas', async () => {
   const g = await lobby('live', 'alice', ['bob', 'chloe'], { total: 2 });
   await rpc('alice', 'impro_host_step', [g.id, 'lobby']);

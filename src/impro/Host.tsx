@@ -6,7 +6,7 @@ import { cancelGame, fetchRules, hostStep, hostTimer, updateConfig } from './api
 import { ConfigForm, defaultLiveConfig, errorText, toPatch, type LiveConfig } from './forms';
 import { ExportPanel } from './ExportPanel';
 import { CopyButton, PlayerChips, ProposalCard, QrCode, Strip, Timer, basePath, useImproImages } from './parts';
-import { COIN_TEXTS, STEP_TITLES, coinReason, deletionNotice, hostNext, improLink, phaseSummary } from './steps';
+import { COIN_TEXTS, STEP_TITLES, backendLacksCoin, coinReason, deletionNotice, hostNext, improLink, phaseSummary } from './steps';
 import type { ImproResult, ImproRules } from './types';
 import { useImproGame } from './useGame';
 
@@ -71,6 +71,7 @@ export function HostScreen({ id }: { id: string }) {
     }
   };
   const next = hostNext(view);
+  const behind = backendLacksCoin(view);
   const ended = view.status === 'finished' || view.status === 'abandoned' || view.status === 'expired';
   const timed = view.status === 'drawing' || view.status === 'voting';
   const displayUrl = view.display_token ? improLink(basePath(), 'display', view.display_token) : null;
@@ -84,6 +85,7 @@ export function HostScreen({ id }: { id: string }) {
     <PageFrame title="Régie" subtitle={`${view.theme ?? ''} · ${phaseSummary(view)}`} tone="lavender" backHref="#/games">
       {error && <p className="imp-notice" role="status">Connexion instable: {error}</p>}
       {actionError && <p className="imp-notice imp-notice--error" role="alert">{actionError}</p>}
+      {behind && <p className="imp-notice imp-notice--error" role="alert">Le serveur n’est pas à jour (migration 0008 « pile ou face » non appliquée) : à deux propositions il ouvrirait un vote. Applique la migration avant de jouer en Live.</p>}
 
       <ToyCard tone="yellow" title={STEP_TITLES[view.step]} icon="play" className="imp-host-main">
         {timed && (
@@ -101,7 +103,7 @@ export function HostScreen({ id }: { id: string }) {
         {view.status === 'voting' && <p className="plain-text"><strong>{view.counts.voted}/{view.counts.players}</strong> votes enregistrés</p>}
         {next && (
           <div className="row-buttons">
-            <ToyButton variant="primary" size="xl" icon="check" disabled={busy || needMore} onClick={() => (next.confirm ? setConfirm('empty') : step())}>{busy ? 'Un instant…' : next.label}</ToyButton>
+            <ToyButton variant="primary" size="xl" icon="check" disabled={busy || needMore || (behind && next.step === 'reveal' && view.counts.proposals === 2)} onClick={() => (next.confirm ? setConfirm('empty') : step())}>{busy ? 'Un instant…' : next.label}</ToyButton>
           </div>
         )}
         {view.step === 'reveal' && view.counts.proposals === 2 && <p className="hint">Deux propositions seulement : pas de vote, la pièce décide (A = Pile, B = Face).</p>}

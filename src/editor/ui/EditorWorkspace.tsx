@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { ToyButton } from '../../ui';
 import { EditorSession, closesDrawerOnDraw } from '../session';
 import { DecorConsole } from './DecorConsole';
+import { MIMO_ENABLED } from '../features';
 import { MimoConsole, MimoHint } from './MimoConsole';
 import { SettingsPanel } from './Panels';
 import { Stage, type StageHandle } from './Stage';
@@ -242,7 +243,7 @@ export function EditorWorkspace({ session, leading, trailing, brief, children }:
                 <SettingsPanel session={session} />
               </div>
             )}
-            <ToolRow session={session} moreOpen={moreOpen} onMore={() => setMoreOpen((v) => !v)} onMimo={addMimo} onText={addText} />
+            <ToolRow session={session} moreOpen={moreOpen} onMore={() => setMoreOpen((v) => !v)} onMimo={MIMO_ENABLED ? addMimo : undefined} onText={addText} />
             <ColorRow session={session} />
           </>
         )}

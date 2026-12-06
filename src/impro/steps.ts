@@ -30,6 +30,10 @@ export interface HostNext {
   confirm: boolean;
 }
 
+/** Serveur antérieur à la migration 0008 (pas de pile ou face): il n'envoie pas `coin_pending`. Il ouvrirait un vote à deux propositions. */
+export const backendLacksCoin = (v: Pick<ImproView, 'mode'> & Partial<Pick<ImproView, 'coin_pending'>>): boolean =>
+  v.mode === 'live' && typeof v.coin_pending !== 'boolean';
+
 /** Prochaine action de la régie (live): celle que le bouton principal déclenche, ou null quand il n'y en a plus. */
 export function hostNext(v: Pick<ImproView, 'mode' | 'step' | 'position' | 'total_cases' | 'counts'> & Partial<Pick<ImproView, 'coin_pending'>>): HostNext | null {
   if (v.mode !== 'live') return null;

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ACTION_TEXTS, COIN_FLIP_MS, COIN_TEXTS, STEP_TITLES, clock, coinDurationMs, coinFlips, coinReason, deletionNotice, hostNext, improLink, methodNote, phaseSummary, secondsLeft, serverOffset } from './steps';
+import { ACTION_TEXTS, COIN_FLIP_MS, COIN_TEXTS, STEP_TITLES, clock, coinDurationMs, coinFlips, backendLacksCoin, coinReason, deletionNotice, hostNext, improLink, methodNote, phaseSummary, secondsLeft, serverOffset } from './steps';
 import { improPath, type ImproStep, type ImproView } from './types';
 
 const rpcMock = vi.fn();
@@ -61,6 +61,12 @@ describe('pile ou face', () => {
     expect(hostNext({ ...live({ step: 'result_hidden' }), coin_pending: false })?.label).toBe('Découvrir la case survivante');
     // Même bouton, même étape serveur: le client ne choisit jamais le résultat.
     expect(hostNext(live({ step: 'reveal', counts: { players: 3, submitted: 2, voted: 0, proposals: 2 } }))?.step).toBe('reveal');
+  });
+
+  it('un serveur sans la migration 0008 (pas de coin_pending) est détecté en Live, jamais en async', () => {
+    expect(backendLacksCoin({ mode: 'live' })).toBe(true);
+    expect(backendLacksCoin({ mode: 'live', coin_pending: false })).toBe(false);
+    expect(backendLacksCoin({ mode: 'async' })).toBe(false);
   });
 
   it('les lancers à rejouer sont ceux du serveur, essais rejetés compris, avec une durée proportionnelle', () => {

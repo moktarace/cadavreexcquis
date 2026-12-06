@@ -139,7 +139,7 @@ Il n'y a plus de modération de dessins publics : les dessins sont privés à un
 | SQL sur PostgreSQL réel de test | `CHECK_PG_URL=postgres://… IMPRO_TEST_DB_CONFIRM=oui-cest-une-base-de-test npm run db:check` |
 | Concurrence réelle (plusieurs connexions) | `npm run db:pg-bootstrap` (base de test **vide**) puis `npm run db:impro-concurrency`, `npm run db:core-concurrency` |
 | Remise à zéro (répétition sur base de test) | `CHECK_PG_URL=… IMPRO_TEST_DB_CONFIRM=… npm run db:reset-check` |
-| Navigateurs (Chromium ; `PW_BROWSER=webkit` pour le moteur de Safari) | `npm run e2e:product`, `e2e:impro`, `e2e:impro-coin`, `e2e:impro-async`, `e2e:impro-display`, `e2e:pages` |
+| Navigateurs (Chromium ; `PW_BROWSER=webkit` pour le moteur de Safari) | `npm run e2e:product`, `e2e:impro`, `e2e:impro-coin`, `e2e:impro-live2`, `e2e:impro-async`, `e2e:impro-display`, `e2e:pages` |
 
 Ce que ces tests prouvent, et pas plus : les tests SQL tournent sur le **vrai moteur PostgreSQL** (PGlite, puis un serveur PostgreSQL de test), mais avec un faux schéma `auth`/`storage` et sans PostgREST ; les tests de navigateur jouent la vraie application et le vrai SQL derrière un **faux serveur HTTP** (`scripts/e2e-server.mjs`). Aucun test ne touche un vrai Supabase, un vrai GoTrue, un vrai Storage, de vraies Edge Functions, ni de vrais appareils (installation, notifications push). Les tests qui ont besoin de Playwright ou d'un PostgreSQL de test les attendent hors du dépôt (`PW_DIR`, `CHECK_PG_URL`) ; les scripts de test de base refusent de tourner sans `IMPRO_TEST_DB_CONFIRM=oui-cest-une-base-de-test`.
 

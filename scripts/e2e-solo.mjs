@@ -49,6 +49,9 @@ const CANVAS = 'canvas[aria-label^="Zone de dessin"]';
 const draw = async (page, seed = 0) => {
   const canvas = page.locator(CANVAS);
   await canvas.waitFor(T);
+  // Bêta: les Mimo sont masqués dans « Outils » (flag MIMO_ENABLED); les autres outils restent là.
+  if (await page.getByRole('button', { name: 'Ajouter un Mimo' }).count()) throw new Error('bouton Mimo visible');
+  for (const n of ['Stylo', 'Gomme', 'Ajouter du texte']) if (!(await page.getByRole('button', { name: n }).count())) throw new Error(`outil absent: ${n}`);
   const b = await canvas.boundingBox();
   await page.mouse.move(b.x + b.width * (0.2 + seed * 0.05), b.y + b.height * 0.3);
   await page.mouse.down();
