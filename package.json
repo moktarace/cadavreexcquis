@@ -20,6 +20,7 @@
     "e2e:impro": "node scripts/e2e-impro.mjs",
     "e2e:impro-coin": "node scripts/e2e-impro-coin.mjs",
     "e2e:impro-live2": "node scripts/e2e-impro-live2.mjs",
+    "e2e:sheets": "node scripts/e2e-sheets.mjs",
     "e2e:impro-async": "node scripts/e2e-impro-async.mjs",
     "e2e:solo": "node scripts/e2e-solo.mjs",
     "e2e:impro-display": "node scripts/e2e-impro-display.mjs",

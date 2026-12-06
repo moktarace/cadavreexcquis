@@ -97,6 +97,13 @@ await step('mise en place: salle live à deux dessinateurs (l\'animateur dessine
   const [g] = await q('select id, invite_token, display_token, max_players, min_players, total_cases from impro_games order by created_at desc limit 1');
   ({ id: gameId, invite_token: invite, display_token: displayToken, total_cases: total } = g);
   if (g.min_players !== 2) throw new Error(JSON.stringify(g));
+  // Huit cases (au lieu de quatre): l'export final doit donner deux images.
+  total = 8;
+  await fake.db.query('alter table impro_games disable trigger impro_games_guard');
+  await fake.db.query('update impro_games set total_cases = 8 where id = $1', [gameId]);
+  await fake.db.query('alter table impro_games enable trigger impro_games_guard');
+  await host.page.reload();
+  await seen(host.page, 'On attend les dessinateurs');
   await p1.page.goto(`${BASE}#/join/${invite}`);
   await setNickname(p1.page, 'Lou');
   await click(p1.page, 'Rejoindre la partie');
@@ -152,12 +159,30 @@ const caseSteps = (pos) => step(`case ${pos}: deux dessins, aucun vote, la régi
     await seen(hostPlay.page, 'La BD est terminée');
   }
 });
-for (let pos = 1; pos <= 4; pos++) await caseSteps(pos);
-await step('fin de partie: quatre cases, quatre pile ou face, aucun vote', async () => {
+for (let pos = 1; pos <= total; pos++) await caseSteps(pos);
+await step('fin de partie: huit cases, huit pile ou face, aucun vote', async () => {
   const r = await q("select count(*)::int n, count(*) filter (where coin is not null)::int c from impro_results where game_id = $1", [gameId]);
-  if (total !== 4 || r[0].n !== 4 || r[0].c !== 4) throw new Error(JSON.stringify([total, r[0]]));
+  if (total !== 8 || r[0].n !== 8 || r[0].c !== 8) throw new Error(JSON.stringify([total, r[0]]));
   const [{ status }] = await q('select status from impro_games where id = $1', [gameId]);
   if (status !== 'finished') throw new Error(status);
+});
+
+await step('export de la BD de 8 cases: deux images portrait, récupérées une à une (joueur puis régie), sans archive', async () => {
+  const { readFileSync } = await import('node:fs');
+  for (const [who, page] of [['joueur', p1.page], ['régie', host.page]]) {
+    await page.getByRole('button', { name: 'Exporter la BD finale (PNG)', exact: true }).click(T);
+    await page.getByTestId('sheet-files').waitFor(T);
+    if ((await page.getByTestId('sheet-files').locator('img').count()) !== 2) throw new Error(`${who}: deux aperçus attendus`);
+    for (let k = 1; k <= 2; k++) {
+      const [dl] = await Promise.all([page.waitForEvent('download', T), page.getByRole('button', { name: `Enregistrer l’image ${k} sur 2`, exact: true }).click(T)]);
+      if (!/^[a-z0-9-]+-0[12]-sur-02\.png$/.test(dl.suggestedFilename()) || !dl.suggestedFilename().includes(`-0${k}-sur-`)) throw new Error(dl.suggestedFilename());
+      const path = `${SHOTS}/${who}-${dl.suggestedFilename()}`;
+      await dl.saveAs(path);
+      const b = readFileSync(path);
+      if (b.readUInt32BE(0) !== 0x89504e47 || b.readUInt32BE(16) !== 1080 || b.readUInt32BE(20) !== 1350) throw new Error(`${path}: pas un PNG 1080×1350`);
+    }
+  }
+  await shot(p1.page, '02-export-images-joueur');
 });
 
 await browser.close();

@@ -183,21 +183,49 @@ await step('Solo de 4 cases sans compte: 6 dessins, 2 pile ou face, aucune requ�
   if (Object.keys(s.session).length || s.dbs.length || s.cacheUrls.length) throw new Error(`stockage persistant: ${JSON.stringify({ ...s, local: undefined })}`);
 });
 
-await step('export PNG: planche de 4 cases, plusieurs fois tant que l\'écran final reste ouvert', async () => {
+await step('export PNG: BD de 4 cases en une seule image portrait 1080 × 1350, en une action, plusieurs fois tant que l\'écran final reste ouvert', async () => {
   const { page } = await newPage();
   await page.goto(`${BASE}#/solo`);
   await playGame(page, 4);
   for (let n = 0; n < 2; n++) {
     const [dl] = await Promise.all([page.waitForEvent('download', T), tap(page, 'Garder ma BD')]);
-    if (!/^cases-impro-solo-.+\.png$/.test(dl.suggestedFilename())) throw new Error(dl.suggestedFilename());
+    if (!/^[a-z0-9-]+\.png$/.test(dl.suggestedFilename()) || /-sur-/.test(dl.suggestedFilename())) throw new Error(dl.suggestedFilename());
     const buf = readFileSync(await dl.path());
     if (buf.readUInt32BE(0) !== 0x89504e47) throw new Error('pas un PNG');
     const [w, h] = [buf.readUInt32BE(16), buf.readUInt32BE(20)];
-    if (w !== 10 + 4 * 330 || h < 240) throw new Error(`planche ${w}×${h}`);
+    if (w !== 1080 || h !== 1350) throw new Error(`image ${w}×${h}`);
+    if (await page.getByTestId('sheet-files').count()) throw new Error('liste d\'images affichée pour une seule image');
     await page.getByRole('button', { name: 'Garder ma BD', exact: true }).waitFor(T);
   }
   if (supabaseCalls().length) throw new Error('requêtes Supabase pendant l\'export');
 });
+
+// BD de plus de quatre cases: pas de téléchargement automatique; chaque image se récupère seule, dans l'ordre.
+const saveSheetImages = async (page, total) => {
+  let auto = 0;
+  const count = () => { auto += 1; };
+  page.on('download', count);
+  await tap(page, 'Garder ma BD');
+  await page.getByTestId('sheet-files').waitFor(T);
+  const imgs = page.getByTestId('sheet-files').locator('img');
+  if ((await imgs.count()) !== total) throw new Error(`${await imgs.count()} aperçu(s) pour ${total} images`);
+  if (auto) throw new Error('téléchargement automatique d\'une BD de plusieurs images');
+  page.off('download', count);
+  const names = [];
+  for (let k = 1; k <= total; k++) {
+    const [dl] = await Promise.all([page.waitForEvent('download', T), tap(page, `Enregistrer l’image ${k} sur ${total}`)]);
+    const pad = (n) => String(n).padStart(2, '0');
+    if (!new RegExp(`^[a-z0-9-]+-${pad(k)}-sur-${pad(total)}\\.png$`).test(dl.suggestedFilename())) throw new Error(dl.suggestedFilename());
+    const path = `${SHOTS}/${dl.suggestedFilename()}`;
+    await dl.saveAs(path);
+    const buf = readFileSync(path);
+    if (buf.readUInt32BE(0) !== 0x89504e47 || buf.readUInt32BE(16) !== 1080 || buf.readUInt32BE(20) !== 1350) throw new Error(`${dl.suggestedFilename()}: pas un PNG 1080×1350`);
+    names.push(dl.suggestedFilename());
+  }
+  if ([...names].sort().join() !== names.join()) throw new Error('noms hors ordre');
+  if (supabaseCalls().length) throw new Error('requêtes Supabase pendant l\'export');
+  return names;
+};
 
 await step('Rejouer lance tout de suite une nouvelle partie vierge; Retour à l\'accueil quitte sans rien garder', async () => {
   const { page } = await newPage();
@@ -239,6 +267,18 @@ await step('Solo 6 cases: accepter tous les verdicts garde le Joker intact jusqu
   await seen(page, 'Jokers : 1');
   await playGame(page, 6);
   if (await page.getByTestId('final-count').innerText() !== '6 cases') throw new Error('6 cases attendues');
+  await saveSheetImages(page, 2);
+});
+
+await step('Solo 16 cases: quatre images, récupérées une à une, aucune archive', async () => {
+  const { page } = await newPage();
+  await page.goto(`${BASE}#/solo/16`);
+  await openEditor(page);
+  await playGame(page, 16);
+  if (await page.getByTestId('final-count').innerText() !== '16 cases') throw new Error('16 cases attendues');
+  await saveSheetImages(page, 4);
+  if (await page.getByText('.zip').count()) throw new Error('archive proposée');
+  await shot(page, '06-final-16-images');
 });
 
 await step('abandon: confirmation, « Continuer à jouer » ne perd rien, « Abandonner » ramène à l\'accueil et rien n\'apparaît dans Mes parties', async () => {

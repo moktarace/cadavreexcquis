@@ -2,7 +2,7 @@
 // Même méthode que e2e-impro.mjs: vraie application (Vite), vrai SQL des migrations derrière le FAUX Supabase de scripts/e2e-server.mjs.
 //   PW_DIR=/chemin/avec/playwright node scripts/e2e-impro-async.mjs
 import { spawn } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { startFakeSupabase } from './e2e-server.mjs';
 
@@ -262,6 +262,9 @@ await step('notifications: début, votes, nouvelle case, fin — jamais « case 
 await step('exports et propositions déjà révélées accessibles en fin de partie', async () => {
   await seen(u2.page, 'Les dessins seront supprimés dans');
   await u2.page.getByRole('button', { name: 'Garder notre BD', exact: true }).waitFor(T);
+  const [dl] = await Promise.all([u2.page.waitForEvent('download', T), tap(u2.page, 'Garder notre BD')]);
+  const png = readFileSync(await dl.path());
+  if (!/^[a-z0-9-]+\.png$/.test(dl.suggestedFilename()) || png.readUInt32BE(16) !== 1080 || png.readUInt32BE(20) !== 1350) throw new Error(`${dl.suggestedFilename()} ${png.readUInt32BE(16)}×${png.readUInt32BE(20)}`);
   await u2.page.getByRole('button', { name: 'Rejouer', exact: true }).waitFor(T);
   await tap(u2.page, 'Toutes les propositions déjà révélées');
   await seen(u2.page, 'Case 1');

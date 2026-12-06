@@ -163,3 +163,11 @@ button.imp-card:not(:disabled):active { transform: translateY(3px); box-shadow: 
 .imp-display .imp-coin__line { font-size: calc(var(--u) * 3); }
 .imp-display .imp-coin__rounds { font-size: calc(var(--u) * 1.8); }
 .imp-display .imp-coin .hint { font-size: calc(var(--u) * 1.8); }
+
+/* Export de la BD: images portrait à enregistrer ou partager une par une. */
+.sheet-files { display: grid; gap: var(--space-2); }
+.sheet-files__list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
+.sheet-files__item { display: grid; gap: var(--space-2); }
+.sheet-files__item img { display: block; width: 100%; height: auto; aspect-ratio: 1080 / 1350; border: 2px solid var(--ink); border-radius: var(--radius-s, 8px); background: #fff8e7; -webkit-touch-callout: default; }
+.sheet-files__row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.sheet-files__no { flex: 1 1 auto; font: 800 0.9rem / 1.2 var(--font-body); }

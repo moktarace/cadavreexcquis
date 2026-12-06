@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { ToyButton, ToyCard } from '../ui';
 import { signedUrls } from './api';
-import { RIGHTS_NOTICE, archivePlan, creditsText, download, exportScopes, safeName, sheetPng, type ExportScope } from './exports';
+import { RIGHTS_NOTICE, archivePlan, creditsText, download, exportScopes, safeName, sheetFiles, type ExportScope, type SheetFile } from './exports';
 import { errorText } from './forms';
+import { SheetFiles, useSheetFiles } from './SheetFiles';
 import { deletionNotice } from './steps';
 import type { ImproView } from './types';
 import { zipStore } from './zip';
@@ -20,11 +21,11 @@ export async function fetchAll(paths: readonly string[]): Promise<Map<string, Bl
   return out;
 }
 
-/** La BD finale en PNG, composée sur l'appareil (crédits des auteurs compris). */
-export async function exportSheet(view: ImproView): Promise<void> {
+/** La BD finale en images PNG portrait (quatre cases chacune), composées sur l'appareil, crédits des auteurs compris. */
+export async function composeSheet(view: ImproView): Promise<SheetFile[]> {
   const files = await fetchAll(view.cases.map((c) => c.image_path));
   const images = await Promise.all(view.cases.map((c) => createImageBitmap(files.get(c.image_path)!)));
-  download(await sheetPng(images, view.theme ?? 'Cases Impro', view.cases.map((c) => c.author)), `cases-impro-${safeName(view.theme ?? 'bd')}.png`);
+  return sheetFiles(images, view.theme ?? 'Cases Impro', view.cases.map((c) => c.author));
 }
 
 /**
@@ -34,6 +35,7 @@ export async function exportSheet(view: ImproView): Promise<void> {
 export function ExportPanel({ view, compact = false }: { view: ImproView; compact?: boolean }) {
   const [busy, setBusy] = useState<ExportScope | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const sheet = useSheetFiles();
   const scopes = exportScopes(view);
   if (!scopes.sheet && !scopes.mine && !scopes.all) return null;
   const base = `cases-impro-${safeName(view.theme ?? 'bd')}`;
@@ -43,7 +45,7 @@ export function ExportPanel({ view, compact = false }: { view: ImproView; compac
     setError(null);
     try {
       if (scope === 'sheet') {
-        await exportSheet(view);
+        sheet.deliver(await composeSheet(view));
       } else {
         const plan = archivePlan(view, scope);
         const files = await fetchAll(plan.map((e) => e.path));
@@ -80,6 +82,7 @@ export function ExportPanel({ view, compact = false }: { view: ImproView; compac
         {scopes.mine && <ToyButton variant="soft" icon="download" disabled={!!busy} onClick={() => void run('mine')}>{busy === 'mine' ? 'Préparation…' : 'Mes propositions (ZIP)'}</ToyButton>}
         {scopes.all && <ToyButton variant="soft" icon="download" disabled={!!busy} onClick={() => void run('all')}>{busy === 'all' ? 'Préparation…' : 'Toutes les propositions révélées (ZIP)'}</ToyButton>}
       </div>
+      {sheet.files && <SheetFiles files={sheet.files} />}
       <p className="hint">{RIGHTS_NOTICE}</p>
       {error && <p className="imp-notice imp-notice--error" role="alert">{error}</p>}
     </ToyCard>

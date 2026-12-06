@@ -3,7 +3,8 @@ import { go } from '../app/router';
 import { previewPng } from '../editor/export';
 import { EditorSession } from '../editor/session';
 import { EditorWorkspace } from '../editor/ui/EditorWorkspace';
-import { download, safeName, sheetPng } from '../impro/exports';
+import { SHEET_FOOTER_SOLO, sheetFiles, type SheetFile } from '../impro/exports';
+import { SheetFiles, useSheetFiles } from '../impro/SheetFiles';
 import { Briefing, BriefingRecap, Coin, PixelIcon, ScreenHeader, ToyButton, ToyDialog } from '../ui';
 import { ChiefSays, FamilyIcon, type Mood } from './art';
 import { BRIEFING, caseOf, faceLine, pileLine, stepId } from './briefings';
@@ -409,8 +410,8 @@ function Sheet({ list, total }: { list: readonly SoloDrawing[]; total: number })
   );
 }
 
-function Final({ game, exported, busy, error, onExport, onReplay, onHome }: {
-  game: G; exported: boolean; busy: boolean; error: string | null; onExport: () => void; onReplay: () => void; onHome: () => void;
+function Final({ game, exported, busy, error, files, onExport, onReplay, onHome }: {
+  game: G; exported: boolean; busy: boolean; error: string | null; files: SheetFile[] | null; onExport: () => void; onReplay: () => void; onHome: () => void;
 }) {
   return (
     <>
@@ -423,6 +424,7 @@ function Final({ game, exported, busy, error, onExport, onReplay, onHome }: {
           <ToyButton variant="primary" size="xl" icon="download" block disabled={busy} onClick={onExport}>{busy ? 'Préparation…' : 'Garder ma BD'}</ToyButton>
           <p className="hint">{exported ? 'BD exportée ✓ Tu peux la garder une autre fois si tu veux.' : 'Cette BD disparaît quand tu quittes cet écran : garde-la en image (PNG).'}</p>
         </div>
+        {files && <SheetFiles files={files} />}
         <div className="row-buttons">
           <ToyButton variant="soft" icon="rotate" onClick={onReplay}>Rejouer</ToyButton>
           <ToyButton variant="ghost" icon="home" onClick={onHome}>Retour à l’accueil</ToyButton>
@@ -439,6 +441,7 @@ function SoloPlay({ cases, onReplay }: { cases: number; onReplay: () => void }) 
   // `leaving`: ce que le joueur tentait de faire quand on lui demande confirmation.
   const [leaving, setLeaving] = useState<null | 'quit' | 'home' | 'replay'>(null);
   const [exported, setExported] = useState(false);
+  const sheet = useSheetFiles();
   const [exportBusy, setExportBusy] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const guardOff = useRef(false);
@@ -500,7 +503,7 @@ function SoloPlay({ cases, onReplay }: { cases: number; onReplay: () => void }) 
     try {
       const g = ref.current;
       const images = await Promise.all(g.survivors.map((d) => createImageBitmap(new Blob([d.png as BlobPart], { type: 'image/png' }))));
-      download(await sheetPng(images, g.theme, [], 'Une BD Cases Impro dessinée en solo.'), `cases-impro-solo-${safeName(g.theme)}.png`);
+      sheet.deliver(await sheetFiles(images, g.theme, [], SHEET_FOOTER_SOLO));
       setExported(true);
     } catch {
       setExportError('L’export n’a pas pu être préparé: réessaie.');
@@ -558,7 +561,7 @@ function SoloPlay({ cases, onReplay }: { cases: number; onReplay: () => void }) 
         : <FinalBriefing key="b-final" game={game} onReady={confirm} onQuit={quit} />;
       break;
     case 'done':
-      screen = <Final game={game} exported={exported} busy={exportBusy} error={exportError} onExport={() => void exportSheet()} onReplay={askReplay} onHome={askHome} />;
+      screen = <Final game={game} exported={exported} busy={exportBusy} error={exportError} files={sheet.files} onExport={() => void exportSheet()} onReplay={askReplay} onHome={askHome} />;
       break;
     default:
       screen = null;

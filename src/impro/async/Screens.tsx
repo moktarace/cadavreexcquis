@@ -5,7 +5,8 @@ import { getStatus } from '../../push/client';
 import { Briefing, BriefingRecap, PixelIcon, ToyButton, ToyDialog } from '../../ui';
 import { castVote, leaveGame } from '../api';
 import { CoinReplay } from '../CoinVerdict';
-import { ExportPanel, exportSheet } from '../ExportPanel';
+import { ExportPanel, composeSheet } from '../ExportPanel';
+import { SheetFiles, useSheetFiles } from '../SheetFiles';
 import { errorText } from '../forms';
 import { IMAGE_HINTS, voteEnabled, type ImgStatus } from '../images';
 import { Timer } from '../parts';
@@ -301,13 +302,14 @@ function Ended({ view, images }: Ctx) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [zoom, setZoom] = useState<number | null>(null);
+  const sheet = useSheetFiles();
   const del = deletionIn(view.expires_at);
   const names = view.players.map((p) => p.nickname);
   const keep = async () => {
     setBusy(true);
     setError(null);
     try {
-      await exportSheet(view);
+      sheet.deliver(await composeSheet(view));
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -339,6 +341,7 @@ function Ended({ view, images }: Ctx) {
           {del && <p className={`hint as-del ${del.soon ? 'is-soon' : ''}`}><strong>{del.text}</strong> Garde ta BD avant.</p>}
         </div>
       )}
+      {sheet.files && <SheetFiles files={sheet.files} />}
       {!gone && del && view.cases.length === 0 && <p className="hint">{del.text}</p>}
       <div className="row-buttons as-end-actions">
         <ToyButton variant="soft" icon="rotate" disabled={againBusy} onClick={() => void again()}>{againBusy ? 'Recherche…' : 'Rejouer'}</ToyButton>

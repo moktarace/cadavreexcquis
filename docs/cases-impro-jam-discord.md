@@ -55,6 +55,6 @@ Le chronomètre ne change jamais d'étape tout seul: il bloque seulement les env
 ## Après la jam
 
 - À la fin, chacun voit **la date et l'heure de suppression** des dessins (48 h après la fin de la partie) et reçoit un rappel s'il a activé les notifications.
-- Chaque participant peut exporter: la BD finale (PNG avec les auteurs), ses propres propositions (ZIP), ou toutes les propositions révélées (ZIP avec les crédits).
+- Chaque participant peut exporter: la BD finale (images PNG portrait 1080 × 1350, quatre cases chacune, avec les auteurs; au-delà de quatre cases, une image par groupe de quatre, à enregistrer ou partager une par une), ses propres propositions (ZIP), ou toutes les propositions révélées (ZIP avec les crédits).
 - Télécharger un dessin dans le cadre du jeu **n'autorise ni sa publication ni son exploitation commerciale**: demande l'accord de chaque auteur avant de partager ou de publier.
 - Passé le délai, les fichiers sont supprimés du serveur (les copies déjà téléchargées restent chez leurs propriétaires).

@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { RIGHTS_NOTICE, archivePlan, creditsText, exportScopes, safeName } from './exports';
+import { RIGHTS_NOTICE, SHEET_H, SHEET_W, archivePlan, creditsText, ellipsize, exportScopes, safeName, sheetCells, sheetFileNames, sheetPageCount, slugName, titleLayout, wrapLines } from './exports';
 import type { ImproProposal, ImproView } from './types';
 import { crc32, zipStore } from './zip';
 
@@ -120,5 +120,59 @@ describe('ce qui reste exportable', () => {
   it('ne propose que ce qui existe', () => {
     expect(exportScopes({ status: 'finished', purged_at: null, cases: [], proposals: [] })).toEqual({ sheet: false, mine: false, all: false });
     expect(exportScopes({ status: 'finished', purged_at: null, cases: [], proposals: [prop({ label: 'A' })] })).toEqual({ sheet: false, mine: false, all: true });
+  });
+});
+
+describe('images de la BD (portrait 1080 × 1350, quatre cases chacune)', () => {
+  const mono = (size = 10) => (t: string) => Array.from(t).length * size;
+
+  it('une image pour 4 cases, deux pour 8, quatre pour 16; les autres longueurs gardent toutes leurs cases par groupes de quatre', () => {
+    expect([4, 8, 16].map(sheetPageCount)).toEqual([1, 2, 4]);
+    expect([1, 3, 5, 6, 12, 13].map(sheetPageCount)).toEqual([1, 1, 2, 2, 3, 4]);
+  });
+
+  it('noms triables dans l’ordre de lecture, sans accent ni caractère spécial', () => {
+    expect(sheetFileNames('La loi du plus fort', 4)).toEqual(['la-loi-du-plus-fort-01-sur-04.png', 'la-loi-du-plus-fort-02-sur-04.png', 'la-loi-du-plus-fort-03-sur-04.png', 'la-loi-du-plus-fort-04-sur-04.png']);
+    expect(sheetFileNames('La loi du plus fort', 1)).toEqual(['la-loi-du-plus-fort.png']);
+    expect(slugName('  Ça va ? « Été »/..\\ ')).toBe('ca-va-ete');
+    expect(slugName('???')).toBe('bd');
+    expect(slugName('x'.repeat(80)).length).toBeLessThanOrEqual(40);
+    const names = sheetFileNames('BD', 12);
+    expect([...names].sort()).toEqual(names);
+  });
+
+  it('la grille de deux lignes de deux reste dans l’image, centrée, sans que les cases ni leurs légendes se touchent', () => {
+    for (const footLines of [1, 2, 3]) {
+      const cells = sheetCells(4, 4, footLines);
+      expect(cells.map((c) => c.index)).toEqual([4, 5, 6, 7]);
+      // Lecture: gauche puis droite, puis ligne suivante.
+      expect(cells[0]!.y).toBe(cells[1]!.y);
+      expect(cells[2]!.y).toBe(cells[3]!.y);
+      expect(cells[0]!.x).toBeLessThan(cells[1]!.x);
+      expect(cells[2]!.y).toBeGreaterThan(cells[0]!.y + 384 + 56);
+      expect(cells[1]!.x - (cells[0]!.x + 512)).toBe(20);
+      expect(cells[0]!.x).toBe(SHEET_W - (cells[1]!.x + 512));
+      expect(cells[0]!.x).toBeLessThanOrEqual(18);
+      expect(cells[3]!.y + 384 + 56).toBeLessThanOrEqual(SHEET_H - 22 * 2 - footLines * 36);
+      expect(cells[0]!.y).toBeGreaterThanOrEqual(26 + 112);
+    }
+    expect(sheetCells(0, 2, 1)).toHaveLength(2);
+  });
+
+  it('un titre ou un pseudo long ne déborde jamais: réduit, passé sur deux lignes, puis tronqué', () => {
+    const at = (size: number) => mono(size * 0.5);
+    expect(titleLayout(at, 'Court', 900)).toEqual({ size: 54, lines: ['Court'] });
+    const long = titleLayout(at, 'La loi du plus fort et autres histoires extraordinaires de la cour de récréation', 900);
+    expect(long.lines.length).toBeLessThanOrEqual(2);
+    for (const l of long.lines) expect(at(long.size)(l)).toBeLessThanOrEqual(900);
+    const huge = titleLayout(at, 'M'.repeat(300), 900);
+    expect(huge.lines.length).toBeLessThanOrEqual(2);
+    for (const l of huge.lines) expect(at(huge.size)(l)).toBeLessThanOrEqual(900);
+    expect(huge.lines.at(-1)).toMatch(/…$/);
+    expect(ellipsize(mono(), 'Alexandre-Maximilien', 100)).toMatch(/…$/);
+    expect(mono()(ellipsize(mono(), 'Alexandre-Maximilien', 100))).toBeLessThanOrEqual(100);
+    expect(ellipsize(mono(), 'Lou', 100)).toBe('Lou');
+    expect(ellipsize(mono(), 'Anne', 5)).toBe('…');
+    for (const l of wrapLines(mono(), 'Un très long mot: supercalifragilisticexpialidocious et la suite', 120, 3)) expect(mono()(l)).toBeLessThanOrEqual(120);
   });
 });

@@ -252,7 +252,8 @@ await step('exports de fin de partie: BD finale PNG avec crédits, ZIP de ses pr
   await seen(p1.page, 'seront supprimés le');
   const sheet = await download(p1.page, 'Exporter la BD finale (PNG)');
   const png = sheet.bytes;
-  if (png.readUInt32BE(0) !== 0x89504e47 || png.readUInt32BE(16) !== 670 || png.readUInt32BE(20) !== 358) throw new Error(`PNG ${png.readUInt32BE(16)}×${png.readUInt32BE(20)} (670×358 attendu)`);
+  if (png.readUInt32BE(0) !== 0x89504e47 || png.readUInt32BE(16) !== 1080 || png.readUInt32BE(20) !== 1350) throw new Error(`PNG ${png.readUInt32BE(16)}×${png.readUInt32BE(20)} (1080×1350 attendu)`);
+  if (!/^[a-z0-9-]+\.png$/.test(sheet.name) || /-sur-/.test(sheet.name)) throw new Error(`nom ${sheet.name}`);
   const mine = await download(p1.page, 'Mes propositions (ZIP)');
   const listMine = execFileSync('unzip', ['-Z1', mine.path], { encoding: 'utf8' }).trim().split('\n');
   if (listMine.length !== 3 || !listMine.includes('credits.txt') || listMine.filter((f) => /^case-0[12]_[ABC]_(survivante_)?mon-dessin\.png$|^case-0[12]_[ABC](_survivante)?_mon-dessin\.png$/.test(f)).length !== 2) throw new Error(`ZIP perso: ${listMine}`);
