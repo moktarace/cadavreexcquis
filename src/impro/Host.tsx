@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { go } from '../app/router';
 import { PageFrame } from '../ui/Page';
 import { ToyButton, ToyCard, ToyDialog } from '../ui';
-import { cancelGame, fetchRules, hostStep, hostTimer, updateConfig } from './api';
+import { cancelGame, fetchRules, hostRules, hostStep, hostTimer, updateConfig } from './api';
+import { RULES_CARD_COUNT, openCard, rulesConfig } from './rules/cards';
+import { RulesDeck } from './rules/RulesDeck';
 import { ConfigForm, defaultLiveConfig, errorText, toPatch, type LiveConfig } from './forms';
 import { ExportPanel } from './ExportPanel';
 import { CopyButton, PlayerChips, ProposalCard, QrCode, Strip, Timer, basePath, useImproImages } from './parts';
@@ -72,6 +74,10 @@ export function HostScreen({ id }: { id: string }) {
   };
   const next = hostNext(view);
   const behind = backendLacksCoin(view);
+  // Présentation des règles: état auxiliaire du lobby, jamais une étape du jeu. Un serveur sans migration 0009 n'envoie pas `rules_card`.
+  const rulesOpen = openCard(view);
+  const rulesSupported = view.rules_card !== undefined;
+  const showCard = (card: number | null) => void run(() => hostRules(view.id, card));
   const ended = view.status === 'finished' || view.status === 'abandoned' || view.status === 'expired';
   const timed = view.status === 'drawing' || view.status === 'voting';
   const displayUrl = view.display_token ? improLink(basePath(), 'display', view.display_token) : null;
@@ -86,6 +92,21 @@ export function HostScreen({ id }: { id: string }) {
       {error && <p className="imp-notice" role="status">Connexion instable: {error}</p>}
       {actionError && <p className="imp-notice imp-notice--error" role="alert">{actionError}</p>}
       {behind && <p className="imp-notice imp-notice--error" role="alert">Le serveur n’est pas à jour (migration 0008 « pile ou face » non appliquée) : à deux propositions il ouvrirait un vote. Applique la migration avant de jouer en Live.</p>}
+
+      {rulesOpen !== null && (
+        <ToyCard tone="lavender" title="Présentation des règles" icon="book" className="imp-rules-host">
+          <p className="hint">Affichée en ce moment sur l’écran de diffusion et sur l’écran de chaque dessinateur. Tu choisis le rythme : rien ne défile tout seul.</p>
+          <RulesDeck variant="preview" card={rulesOpen} cfg={rulesConfig(view)} />
+          <div className="row-buttons">
+            <ToyButton variant="soft" icon="back" disabled={busy || rulesOpen === 0} onClick={() => showCard(rulesOpen - 1)}>Précédent</ToyButton>
+            {rulesOpen >= RULES_CARD_COUNT - 1
+              ? <ToyButton variant="primary" icon="check" disabled={busy} onClick={() => showCard(null)}>Terminer la présentation</ToyButton>
+              : <ToyButton variant="primary" icon="play" disabled={busy} onClick={() => showCard(rulesOpen + 1)}>Suivant</ToyButton>}
+            <ToyButton variant="ghost" icon="close" disabled={busy} onClick={() => showCard(null)}>Quitter la présentation</ToyButton>
+          </div>
+          {rulesOpen > 0 && <div className="row-buttons"><ToyButton variant="ghost" size="s" icon="rotate" disabled={busy} onClick={() => showCard(0)}>Recommencer au début</ToyButton></div>}
+        </ToyCard>
+      )}
 
       <ToyCard tone="yellow" title={STEP_TITLES[view.step]} icon="play" className="imp-host-main">
         {timed && (
@@ -103,7 +124,15 @@ export function HostScreen({ id }: { id: string }) {
         {view.status === 'voting' && <p className="plain-text"><strong>{view.counts.voted}/{view.counts.players}</strong> votes enregistrés</p>}
         {next && (
           <div className="row-buttons">
-            <ToyButton variant="primary" size="xl" icon="check" disabled={busy || needMore || (behind && next.step === 'reveal' && view.counts.proposals === 2)} onClick={() => (next.confirm ? setConfirm('empty') : step())}>{busy ? 'Un instant…' : next.label}</ToyButton>
+            <ToyButton variant="primary" size="xl" icon="check" disabled={busy || needMore || rulesOpen !== null || (behind && next.step === 'reveal' && view.counts.proposals === 2)} onClick={() => (next.confirm ? setConfirm('empty') : step())}>{busy ? 'Un instant…' : next.label}</ToyButton>
+          </div>
+        )}
+        {inLobby && view.step === 'lobby' && (
+          <div className="row-buttons">
+            {rulesOpen !== null
+              ? <p className="hint">Présentation en cours : termine-la ou quitte-la pour lancer la partie.</p>
+              : <ToyButton variant="soft" icon="book" disabled={busy || !rulesSupported} onClick={() => showCard(0)}>Expliquer les règles du jeu</ToyButton>}
+            {!rulesSupported && <p className="hint">Présentation indisponible : le serveur n’a pas la migration 0009.</p>}
           </div>
         )}
         {view.step === 'reveal' && view.counts.proposals === 2 && <p className="hint">Deux propositions seulement : pas de vote, la pièce décide (A = Pile, B = Face).</p>}

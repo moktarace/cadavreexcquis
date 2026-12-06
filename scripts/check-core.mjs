@@ -207,7 +207,7 @@ await check('droits: seules les fonctions publiques sont appelables par un joueu
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind = 'f'`);
   const publicFns = new Set(['is_admin', 'ensure_profile', 'admin_theme_bank', 'admin_theme_add', 'admin_theme_import', 'admin_theme_update', 'admin_theme_remove',
     'admin_purge_log', 'admin_maintenance', 'impro_rules', 'impro_create_game', 'impro_update_config', 'impro_peek_invite', 'impro_join', 'impro_leave',
-    'impro_start', 'impro_cancel', 'impro_host_step', 'impro_host_timer', 'impro_submit_proposal', 'impro_vote', 'impro_get_game', 'impro_poll',
+    'impro_start', 'impro_cancel', 'impro_host_step', 'impro_host_timer', 'impro_host_rules', 'impro_submit_proposal', 'impro_vote', 'impro_get_game', 'impro_poll',
     'impro_display_join', 'impro_get_display', 'impro_my_games', 'impro_matchmake', 'impro_can_upload', 'impro_can_read_file']);
   const bad = rows.filter((r) => r.anon || (r.auth && !publicFns.has(r.proname)) || (!r.auth && publicFns.has(r.proname))).map((r) => r.proname);
   if (bad.length) throw new Error(bad.join(','));

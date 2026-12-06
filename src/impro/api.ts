@@ -22,6 +22,7 @@ export const MESSAGES: Record<string, string> = {
   STALE_POSITION: 'Cette case n’est plus d’actualité: la partie a été actualisée.',
   PHASE_CLOSED: 'Le temps est écoulé pour cette étape.',
   NOT_LIVE: 'Seules les parties en direct ont une régie.',
+  RULES_OPEN: 'La présentation des règles est en cours : termine-la ou quitte-la avant de lancer la partie.',
   ALREADY_SUBMITTED: 'Tu as déjà envoyé ton dessin pour cette case.',
   INVALID_SUBMISSION: 'Cet envoi ne t’appartient pas.',
   INVALID_IMAGE: 'Le dessin envoyé n’est pas valide.',
@@ -65,6 +66,8 @@ export const getDisplay = (id: string) => rpc<ImproView>('impro_get_display', { 
 export const pollGame = (id: string, rev: number | null, display = false) => rpc<ImproView | ImproUnchanged>('impro_poll', { p_game: id, p_rev: rev, p_public: display });
 export const hostTimer = (id: string, action: 'pause' | 'resume' | 'add', seconds: number | null = null) =>
   rpc<ImproResult>('impro_host_timer', { p_game: id, p_action: action, p_seconds: seconds });
+/** Régie live, au lobby: affiche le carton `card` (0 à 5) de la présentation des règles sur tous les écrans; `null` la ferme. */
+export const hostRules = (id: string, card: number | null) => rpc<ImproResult>('impro_host_rules', { p_game: id, p_card: card });
 export const displayJoin = (token: string) => rpc<ImproView>('impro_display_join', { p_token: token });
 /**
  * « Jouer en Multi asynchrone »: le serveur rejoint ou crée une partie publique en recrutement, tirage du thème compris; le joueur dessine

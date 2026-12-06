@@ -100,7 +100,7 @@ await check('contrat: la vue JSON expose exactement les champs attendus par le c
   const g = await lobby('async', 'alice', ['bob', 'chloe']);
   await submit('alice', g, 1); await submit('bob', g, 1); await submit('chloe', g, 1);
   const v = await view('alice', g.id);
-  const keys = 'id mode status step visibility recruiting theme theme_secret total_cases position min_players max_players draw_seconds vote_seconds host_plays host deadline_at paused seconds_left server_now rev role is_host is_player my_action invite_token display_token counts players proposals cases my_proposal my_vote created_at finished_at expires_at purged_at ended_reason phase_at coin_pending'.split(' ');
+  const keys = 'id mode status step visibility recruiting theme theme_secret total_cases position min_players max_players draw_seconds vote_seconds host_plays host deadline_at paused seconds_left server_now rev role is_host is_player my_action invite_token display_token counts players proposals cases my_proposal my_vote created_at finished_at expires_at purged_at ended_reason phase_at coin_pending rules_card'.split(' ');
   if (Object.keys(v).sort().join() !== [...keys].sort().join()) throw new Error(`écart: ${Object.keys(v).filter((k) => !keys.includes(k))} / ${keys.filter((k) => !(k in v))}`);
   const pk = 'id position label image_path mine author votes selected'.split(' ');
   if (Object.keys(v.proposals[0]).sort().join() !== [...pk].sort().join()) throw new Error(`proposition: ${Object.keys(v.proposals[0])}`);
@@ -1316,6 +1316,75 @@ await check('live à quatre places avec seulement deux propositions: pile ou fac
   v = await view('chloe', g.id);
   if (v.step !== 'voting' || v.counts.proposals !== 4) throw new Error(`quatre propositions: ${v.step}`);
 });
+// ───────────── Présentation des règles (Live, état auxiliaire du lobby) ─────────────
+const rules = (u, g, card) => rpc(u, 'impro_host_rules', [g.id, card]);
+await check('présentation des règles: pilotée par la seule régie, identique pour régie, joueurs, écran et retardataire; la partie ne démarre pas tant qu\'elle est ouverte', async () => {
+  const g = await create('alice', 'live', { total: 8, max: 6 });
+  await join('bob', g); await join('chloe', g);
+  if ((await view('bob', g.id)).rules_card !== null) throw new Error('présentation ouverte par défaut');
+  await expectErr('GAME_NOT_FOUND', () => rules('bob', g, 0));
+  await expectErr('GAME_NOT_FOUND', () => rpc('zoe', 'impro_host_rules', [g.id, 0]));
+  await expectErr('INVALID_CONFIG', () => rules('alice', g, 6));
+  await expectErr('INVALID_CONFIG', () => rules('alice', g, -1));
+  const r = await rules('alice', g, 0);
+  if (r.outcome !== 'rules' || r.game.rules_card !== 0) throw new Error(JSON.stringify(r.outcome));
+  await rules('alice', g, 3);
+  const disp = await rpc('zoe', 'impro_display_join', [g.display]);
+  const seen = [await view('alice', g.id), await view('bob', g.id), await view('chloe', g.id), disp, await rpc('zoe', 'impro_get_display', [g.id])];
+  if (seen.some((v) => v.rules_card !== 3 || v.status !== 'lobby' || v.step !== 'lobby')) throw new Error(seen.map((v) => v.rules_card));
+  // Arrivée tardive ou reconnexion: l'état réel de la présentation.
+  await join('dan', g);
+  if ((await view('dan', g.id)).rules_card !== 3) throw new Error('retardataire');
+  // Idempotent: rejouer le même carton ne change rien.
+  const rev = (await view('alice', g.id)).rev;
+  await rules('alice', g, 3);
+  if ((await view('alice', g.id)).rev !== rev) throw new Error('rev modifié sans changement');
+  // Rien n'est lancé ni enregistré par la présentation.
+  const row = (await raw('select status, position, deadline_at, result_shown from impro_games where id = $1', [g.id]))[0];
+  if (row.status !== 'lobby' || row.position !== 0 || row.deadline_at !== null) throw new Error(JSON.stringify(row));
+  for (const t of ['impro_proposals', 'impro_votes', 'impro_results']) if ((await raw(`select count(*)::int n from ${t} where game_id = $1`, [g.id]))[0].n !== 0) throw new Error(`${t} non vide`);
+  // Aucun démarrage accidentel, par aucun chemin.
+  await expectErr('RULES_OPEN', () => rpc('alice', 'impro_host_step', [g.id, 'lobby']));
+  await expectErr('RULES_OPEN', () => rpc('alice', 'impro_start', [g.id]));
+  if ((await view('alice', g.id)).status !== 'lobby') throw new Error('la partie a démarré');
+  // Navigation arrière, interruption, relance depuis le début.
+  await rules('alice', g, 2);
+  if ((await view('bob', g.id)).rules_card !== 2) throw new Error('retour au carton précédent');
+  await rules('alice', g, null);
+  if ((await view('bob', g.id)).rules_card !== null || (await rpc('zoe', 'impro_get_display', [g.id])).rules_card !== null) throw new Error('interruption');
+  await rules('alice', g, 0);
+  if ((await view('chloe', g.id)).rules_card !== 0) throw new Error('relance');
+  // Fin de présentation: tout revient au lobby, la partie démarre ensuite comme avant (un seul geste, sans aucune présentation).
+  await rules('alice', g, null);
+  await rpc('alice', 'impro_host_step', [g.id, 'lobby']);
+  const v = await view('bob', g.id);
+  if (v.status !== 'drawing' || v.position !== 1 || v.rules_card !== null || !v.deadline_at) throw new Error(JSON.stringify([v.status, v.rules_card]));
+  await expectErr('ILLEGAL_PHASE', () => rules('alice', g, 0));
+});
+await check('présentation des règles: refusée hors Live; le thème secret n\'y figure jamais; une partie lancée sans présentation suit le parcours habituel', async () => {
+  const a = await lobby('async', 'alice', ['bob']);
+  await expectErr('NOT_LIVE', () => rules('alice', a, 0));
+  const g = await create('alice', 'live', { theme: 'Surprise', secret: true });
+  await join('bob', g); await join('chloe', g);
+  await rules('alice', g, 4);
+  const v = await view('bob', g.id);
+  if (v.rules_card !== 4 || v.theme !== null || JSON.stringify(await rpc('zoe', 'impro_display_join', [g.display])).includes('Surprise')) throw new Error('thème secret divulgué');
+  await rules('alice', g, null);
+  await rpc('alice', 'impro_host_step', [g.id, 'lobby']);
+  if ((await view('bob', g.id)).theme !== 'Surprise') throw new Error('thème non dévoilé au lancement');
+  const h = await create('alice', 'live', { total: 4 });
+  await join('bob', h); await join('chloe', h);
+  await rpc('alice', 'impro_host_step', [h.id, 'lobby']);
+  if ((await view('bob', h.id)).rules_card !== null) throw new Error('lancement sans présentation modifié');
+});
+await check('présentation des règles: annuler la partie reste possible pendant la présentation', async () => {
+  const g = await create('alice', 'live', {});
+  await join('bob', g);
+  await rules('alice', g, 1);
+  await rpc('alice', 'impro_cancel', [g.id]);
+  const v = await view('alice', g.id);
+  if (v.status !== 'abandoned' || v.rules_card !== null) throw new Error(`${v.status} ${v.rules_card}`);
+});
 await check('live: aucun Joker ni choix du résultat pour la régie; le verdict ne se relance pas', async () => {
   const g = await lobby('live', 'alice', ['bob', 'chloe'], { total: 2 });
   await rpc('alice', 'impro_host_step', [g.id, 'lobby']);
@@ -1331,7 +1400,7 @@ await check('live: aucun Joker ni choix du résultat pour la régie; le verdict 
 
 // ───────────── Chantier E: audit de sécurité ─────────────
 const PUBLIC_API = ['impro_rules', 'impro_create_game', 'impro_update_config', 'impro_peek_invite', 'impro_join', 'impro_leave', 'impro_start', 'impro_cancel',
-  'impro_host_step', 'impro_host_timer', 'impro_submit_proposal', 'impro_vote', 'impro_get_game', 'impro_poll', 'impro_display_join', 'impro_get_display',
+  'impro_host_step', 'impro_host_timer', 'impro_host_rules', 'impro_submit_proposal', 'impro_vote', 'impro_get_game', 'impro_poll', 'impro_display_join', 'impro_get_display',
   'impro_my_games', 'impro_matchmake', 'impro_can_upload', 'impro_can_read_file'];
 await check('audit des droits: seule l\'API publique est exécutable par un client; rien par anon; chemin de recherche figé', async () => {
   const fns = await raw("select p.proname, p.prosecdef, p.proconfig, has_function_privilege('authenticated', p.oid, 'execute') auth, has_function_privilege('anon', p.oid, 'execute') anon, has_function_privilege('service_role', p.oid, 'execute') srv from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'impro\\_%' and p.proname not like 'impro\\_%\\_trg'");
@@ -1363,7 +1432,7 @@ await check('le jeton de l\'écran de diffusion n\'apparaît dans aucune répons
 });
 await check('commandes d\'animateur: refusées à un joueur comme à un tiers, sans rien révéler', async () => {
   const g = await lobby('live', 'alice', ['bob', 'chloe'], { total: 2 });
-  const cmds = [['impro_update_config', [g.id, 'x']], ['impro_start', [g.id]], ['impro_cancel', [g.id]], ['impro_host_step', [g.id, 'lobby']], ['impro_host_timer', [g.id, 'pause']]];
+  const cmds = [['impro_update_config', [g.id, 'x']], ['impro_start', [g.id]], ['impro_cancel', [g.id]], ['impro_host_step', [g.id, 'lobby']], ['impro_host_timer', [g.id, 'pause']], ['impro_host_rules', [g.id, 0]]];
   for (const u of ['bob', 'zoe']) for (const [fn, args] of cmds) await expectErr('GAME_NOT_FOUND', () => rpc(u, fn, args));
   if ((await view('alice', g.id)).status !== 'lobby') throw new Error('la partie a été modifiée');
 });

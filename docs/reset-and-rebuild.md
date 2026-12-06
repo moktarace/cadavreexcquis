@@ -65,7 +65,7 @@ export RESET_EXPECT='<ref>'                         # la référence que tu atte
 npm run db:reset -- execute --confirm '<ref>' --backup-file backups/avant-chantier-f.dump
 ```
 
-Le script affiche l'inventaire, vide puis supprime chaque bucket par l'API, supprime comptes et schéma, applique les 8 migrations, charge la banque de thèmes (`supabase/seed.sql`) et affiche l'état final (16 tables dont `_app_migrations`, un seul bucket privé `impro`, aucune tâche planifiée, 0 compte).
+Le script affiche l'inventaire, vide puis supprime chaque bucket par l'API, supprime comptes et schéma, applique les 9 migrations, charge la banque de thèmes (`supabase/seed.sql`) et affiche l'état final (16 tables dont `_app_migrations`, un seul bucket privé `impro`, aucune tâche planifiée, 0 compte).
 
 En cas d'échec en cours de route : lire l'erreur, corriger la cause, **relancer la même commande** (elle repart d'une base vide).
 

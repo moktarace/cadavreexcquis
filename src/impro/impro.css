@@ -171,3 +171,12 @@ button.imp-card:not(:disabled):active { transform: translateY(3px); box-shadow: 
 .sheet-files__item img { display: block; width: 100%; height: auto; aspect-ratio: 1080 / 1350; border: 2px solid var(--ink); border-radius: var(--radius-s, 8px); background: #fff8e7; -webkit-touch-callout: default; }
 .sheet-files__row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .sheet-files__no { flex: 1 1 auto; font: 800 0.9rem / 1.2 var(--font-body); }
+
+/* Présentation des règles: cadrage par écran (la carte elle-même est dans rules/rules.css). */
+.imp-d-rules { position: absolute; inset: 0; display: grid; place-items: center; animation: imp-rise 300ms ease-out; }
+.imp-d-rules .rd-wrap { width: calc(var(--u) * 96); }
+.imp-rules-player { display: grid; gap: var(--space-2); }
+.imp-rules-player__lead { margin: 0; text-align: center; }
+.imp-rules-host .rd-wrap { margin-block: var(--space-2); }
+@media (orientation: landscape) and (max-height: 520px) { .imp-rules-player__lead { display: none; } }
+@media (prefers-reduced-motion: reduce) { .imp-d-rules { animation: none; } }

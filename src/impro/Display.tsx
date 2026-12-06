@@ -4,6 +4,8 @@ import { PlayerChips, ProposalCard, QrCode, Strip, Timer, basePath, useImproImag
 import { gridFit } from './layout';
 import { CoinGate } from './CoinVerdict';
 import { COIN_TEXTS, deletionNotice, improLink } from './steps';
+import { openCard, rulesConfig } from './rules/cards';
+import { RulesDeck } from './rules/RulesDeck';
 import type { ImproView } from './types';
 import { useImproGame } from './useGame';
 
@@ -76,7 +78,10 @@ function Stage({ view, offset, images }: { view: ImproView; offset: number; imag
     </header>
   );
   switch (view.step) {
-    case 'lobby':
+    case 'lobby': {
+      // Présentation des règles ouverte par la régie: lecture seule, le carton affiché est celui du serveur.
+      const card = openCard(view);
+      if (card !== null) return <div className="imp-d-rules" key="rules"><RulesDeck variant="display" card={card} cfg={rulesConfig(view)} /></div>;
       return (
         <div className="imp-d-lobby" key="lobby">
           <h1 className="imp-d-title">Cases Impro</h1>
@@ -89,6 +94,7 @@ function Stage({ view, offset, images }: { view: ImproView; offset: number; imag
           <p className="imp-d-sub">{view.counts.players} dessinateur{view.counts.players > 1 ? 's' : ''} · {view.total_cases} cases</p>
         </div>
       );
+    }
     case 'drawing':
       return (
         <div className="imp-d-stage" key={`drawing-${view.position}`} data-dense={view.counts.players > 8 ? '' : undefined}>

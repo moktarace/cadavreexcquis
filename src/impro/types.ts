@@ -104,10 +104,12 @@ export interface ImproView {
   phase_at: string | null;
   /** Live: une égalité attend d'être départagée (le verdict reste caché jusqu'à ce que la régie lance la pièce). */
   coin_pending: boolean;
+  /** Live, au lobby: carton de la présentation des règles affiché sur tous les écrans (0 à 5), nul sans présentation. Absent sur un serveur sans la migration 0009. */
+  rules_card?: number | null;
 }
 
 export interface ImproResult {
-  outcome: 'created' | 'searching' | 'updated' | 'joined' | 'left' | 'started' | 'cancelled' | 'stepped' | 'submitted' | 'duplicate' | 'voted' | 'timer';
+  outcome: 'created' | 'searching' | 'updated' | 'joined' | 'left' | 'started' | 'cancelled' | 'stepped' | 'submitted' | 'duplicate' | 'voted' | 'timer' | 'rules';
   game: ImproView;
 }
 

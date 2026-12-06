@@ -19,6 +19,8 @@ import { AsyncBody } from './async/Screens';
 import type { Ctx } from './async/ctx';
 import { discovery } from './async/progress';
 import { markSeen, useSeenCount } from './async/seen';
+import { openCard, rulesConfig } from './rules/cards';
+import { RulesDeck } from './rules/RulesDeck';
 
 const nonWhite = (pixels: Uint8Array) => pixels.reduce((n, v) => n + (v ? 1 : 0), 0);
 const home = () => go({ name: 'games' });
@@ -74,7 +76,7 @@ export function PlayerScreen({ id }: { id: string }) {
         </>
       ) : (
         <>
-          <Header {...ctx} />
+          {openCard(view) === null && <Header {...ctx} />}
           <Step {...ctx} onResume={() => setDeclined(null)} />
         </>
       )}
@@ -99,8 +101,11 @@ function Header({ view, offset }: Ctx) {
 function Step(ctx: Ctx & { onResume: () => void }) {
   const { view } = ctx;
   switch (view.step) {
-    case 'lobby':
-      return <Lobby {...ctx} />;
+    case 'lobby': {
+      // Présentation des règles: l'animateur seul choisit le carton; ici, lecture seule.
+      const card = openCard(view);
+      return card !== null ? <RulesPresentation view={view} card={card} /> : <Lobby {...ctx} />;
+    }
     case 'drawing':
       return <DrawWait {...ctx} onResume={ctx.onResume} />;
     case 'reveal':
@@ -114,6 +119,16 @@ function Step(ctx: Ctx & { onResume: () => void }) {
     default:
       return <Ended {...ctx} />;
   }
+}
+
+/** Présentation des règles diffusée par l'animateur: lecture seule, un participant arrivé en cours de route voit le carton réellement affiché. */
+function RulesPresentation({ view, card }: { view: ImproView; card: number }) {
+  return (
+    <section className="imp-rules-player" aria-label="Présentation des règles du jeu">
+      <p className="hint imp-rules-player__lead">{view.host} présente les règles du jeu. La partie n’a pas encore commencé.</p>
+      <RulesDeck variant="player" card={card} cfg={rulesConfig(view)} />
+    </section>
+  );
 }
 
 function Lobby({ view, offset, apply }: Ctx) {
