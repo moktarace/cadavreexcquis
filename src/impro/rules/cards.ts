@@ -1,4 +1,5 @@
 import type { Mood } from '../../solo/art';
+import { COMPACT_ABOVE, isLongFormat } from '../long';
 import type { ImproView } from '../types';
 
 /** Six cartons, de 0 à 5: l'état de présentation côté serveur (`impro_games.rules_card`). */
@@ -59,7 +60,7 @@ export function rulesCards(c: RulesConfig): RulesCard[] {
     {
       index: 0, key: 'welcome', kicker: 'Bienvenue dans Cases Impro !', title: 'Une seule BD. Plusieurs dessinateurs.',
       lines: ['Vous allez improviser une histoire ensemble, case après case.'], chief: 'pleased',
-      chips: [c.maxPlayers === 2 ? 'Deux dessinateurs' : `Jusqu’à ${c.maxPlayers} dessinateurs`, `${c.totalCases} cases`],
+      chips: [c.maxPlayers === 2 ? 'Deux dessinateurs' : `Jusqu’à ${c.maxPlayers} dessinateurs`, `${c.totalCases} cases`, ...(isLongFormat(c.totalCases) ? ['Format longue durée'] : [])],
     },
     {
       index: 1, key: 'theme', kicker: 'Un thème commun', title: 'Tout commence par un thème.',
@@ -102,7 +103,10 @@ export const COIN_RULES = [
   'Une seule proposition : elle est retenue d’office.',
 ] as const;
 
+/** Emplacements montrés dans la planche d'exemple: tous jusqu'à 16 cases; au-delà (32 et 64), un aperçu de huit emplacements dont le dernier est la dernière case. */
+export const boardSlots = (total: number): number[] => (total <= COMPACT_ABOVE ? Array.from({ length: total }, (_, k) => k) : [0, 1, 2, 3, 4, 5, 6, total - 1]);
+
 /** Disposition de la planche d'exemple: de 2 à 16 cases, jamais plus de 8 colonnes. */
 export function boardColumns(total: number): number {
-  return total <= 4 ? total : total <= 8 ? 4 : 8;
+  return total <= 4 ? total : total <= 8 ? 4 : total <= COMPACT_ABOVE ? 8 : 4;
 }

@@ -32,7 +32,7 @@ export function JoinScreen({ token }: { token: string }) {
       {peek && (
         <ToyCard tone="yellow" title={`${peek.from} t’invite à dessiner une BD`} icon="pencil">
           <p className="plain-text">{peek.theme ? <>Thème : <strong>{peek.theme}</strong></> : 'Le thème sera dévoilé au lancement.'}</p>
-          <p className="hint">{peek.mode === 'live' ? 'Partie en direct' : 'Partie Multi asynchrone'} · {peek.total_cases} cases · {peek.players}/{peek.max_players} dessinateurs</p>
+          <p className="hint">{peek.mode === 'live' ? 'Partie Multi' : 'Partie Multi asynchrone'} · {peek.total_cases} cases · {peek.players}/{peek.max_players} dessinateurs</p>
         </ToyCard>
       )}
       <NicknameCard />

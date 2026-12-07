@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { ChiefPortrait, PixelArt } from '../../solo/art';
 import { Coin } from '../../ui/Coin';
 import { PixelIcon } from '../../ui/PixelIcon';
-import { COIN_RULES, RULES_CARD_COUNT, boardColumns, humanDuration, rulesCards, selectionKind, type RulesCard, type RulesConfig } from './cards';
+import { COIN_RULES, RULES_CARD_COUNT, boardColumns, boardSlots, humanDuration, rulesCards, selectionKind, type RulesCard, type RulesConfig } from './cards';
 import { ARROW_ROWS, ARTIST_COLORS, CLOCK_ROWS, SCENE_LABELS, SCENE_PALETTE, artistRows, sceneRows, type SceneName } from './scenes';
 import './rules.css';
 
@@ -63,11 +63,12 @@ function Crew({ n }: { n: number }) {
 const BOARD_SEQ: readonly SceneName[] = ['start', 'sabotage', 'duel', 'spy', 'loaf'];
 const boardScene = (k: number, total: number): SceneName => (k === total - 1 ? 'peace' : BOARD_SEQ[k % BOARD_SEQ.length]!);
 function Board({ total, filled }: { total: number; filled: number }) {
+  const slots = boardSlots(total);
   return (
-    <ol className="rd-board" style={{ ['--cols' as string]: boardColumns(total) } as CSSProperties} aria-label={`Une planche de ${total} cases`}>
-      {Array.from({ length: total }, (_, k) => (
-        <li key={k} className={`rd-slot ${k < filled ? 'is-filled' : ''}`} style={idx(k)}>
-          {k < filled ? <Art name={boardScene(k, total)} /> : <span className="rd-slot__q" aria-hidden="true">?</span>}
+    <ol className="rd-board" style={{ ['--cols' as string]: boardColumns(slots.length) } as CSSProperties} aria-label={`Une planche de ${total} cases${slots.length < total ? ' (aperçu)' : ''}`}>
+      {slots.map((k, n) => (
+        <li key={k} className={`rd-slot ${k < filled || (slots.length < total && n >= slots.length - 1 && filled >= total) ? 'is-filled' : ''}`} style={idx(n)}>
+          {k < filled || (slots.length < total && k === total - 1 && filled >= total) ? <Art name={boardScene(k, total)} /> : <span className="rd-slot__q" aria-hidden="true">?</span>}
           <span className="rd-slot__no" aria-hidden="true">{k + 1}</span>
         </li>
       ))}

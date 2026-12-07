@@ -91,16 +91,16 @@ const toCanvas = async (page) => {
 await step('mise en place: salle live à deux dessinateurs (l\'animateur dessine aussi), écran de diffusion', async () => {
   await host.page.goto(`${BASE}#/`);
   await setNickname(host.page, 'Anim', true);
-  await click(host.page, 'Ouvrir une salle live');
+  await click(host.page, 'Ouvrir une salle Multi');
   await click(host.page, 'Créer la salle');
   await host.page.waitForURL(/#\/host\//, T);
   const [g] = await q('select id, invite_token, display_token, max_players, min_players, total_cases from impro_games order by created_at desc limit 1');
   ({ id: gameId, invite_token: invite, display_token: displayToken, total_cases: total } = g);
   if (g.min_players !== 2) throw new Error(JSON.stringify(g));
-  // Huit cases (au lieu de quatre): l'export final doit donner deux images.
-  total = 8;
+  // Huit cases par défaut (LIVE_CASES=32 ou 64 pour les formats longs): l'export final donne total/4 images.
+  total = Number(process.env.LIVE_CASES ?? 8);
   await fake.db.query('alter table impro_games disable trigger impro_games_guard');
-  await fake.db.query('update impro_games set total_cases = 8 where id = $1', [gameId]);
+  await fake.db.query('update impro_games set total_cases = $2 where id = $1', [gameId, total]);
   await fake.db.query('alter table impro_games enable trigger impro_games_guard');
   await host.page.reload();
   await seen(host.page, 'On attend les dessinateurs');
@@ -160,22 +160,26 @@ const caseSteps = (pos) => step(`case ${pos}: deux dessins, aucun vote, la régi
   }
 });
 for (let pos = 1; pos <= total; pos++) await caseSteps(pos);
-await step('fin de partie: huit cases, huit pile ou face, aucun vote', async () => {
+await step(`fin de partie: ${total} cases, ${total} pile ou face, aucun vote`, async () => {
   const r = await q("select count(*)::int n, count(*) filter (where coin is not null)::int c from impro_results where game_id = $1", [gameId]);
-  if (total !== 8 || r[0].n !== 8 || r[0].c !== 8) throw new Error(JSON.stringify([total, r[0]]));
+  if (r[0].n !== total || r[0].c !== total) throw new Error(JSON.stringify([total, r[0]]));
   const [{ status }] = await q('select status from impro_games where id = $1', [gameId]);
   if (status !== 'finished') throw new Error(status);
 });
 
-await step('export de la BD de 8 cases: deux images portrait, récupérées une à une (joueur puis régie), sans archive', async () => {
+await step(`export de la BD de ${total} cases: ${total / 4} images portrait, récupérées une à une (joueur puis régie), sans archive`, async () => {
   const { readFileSync } = await import('node:fs');
   for (const [who, page] of [['joueur', p1.page], ['régie', host.page]]) {
     await page.getByRole('button', { name: 'Exporter la BD finale (PNG)', exact: true }).click(T);
     await page.getByTestId('sheet-files').waitFor(T);
-    if ((await page.getByTestId('sheet-files').locator('img').count()) !== 2) throw new Error(`${who}: deux aperçus attendus`);
-    for (let k = 1; k <= 2; k++) {
-      const [dl] = await Promise.all([page.waitForEvent('download', T), page.getByRole('button', { name: `Enregistrer l’image ${k} sur 2`, exact: true }).click(T)]);
-      if (!/^[a-z0-9-]+-0[12]-sur-02\.png$/.test(dl.suggestedFilename()) || !dl.suggestedFilename().includes(`-0${k}-sur-`)) throw new Error(dl.suggestedFilename());
+    const N = total / 4;
+    if ((await page.getByTestId('sheet-files').locator('img').count()) !== N) throw new Error(`${who}: ${N} aperçus attendus`);
+    for (let k = 1; k <= N; k++) {
+      // Chromium (automatisé) abandonne parfois le 11e téléchargement d'une même page: un seul nouvel essai.
+      const grab = () => Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.getByRole('button', { name: `Enregistrer l’image ${k} sur ${N}`, exact: true }).click(T)]);
+      const [dl] = await grab().catch(() => grab());
+      const pad = (n) => String(n).padStart(2, '0');
+      if (!new RegExp(`^[a-z0-9-]+-${pad(k)}-sur-${pad(N)}\\.png$`).test(dl.suggestedFilename())) throw new Error(dl.suggestedFilename());
       const path = `${SHOTS}/${who}-${dl.suggestedFilename()}`;
       await dl.saveAs(path);
       const b = readFileSync(path);

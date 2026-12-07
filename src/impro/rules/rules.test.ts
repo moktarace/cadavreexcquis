@@ -53,6 +53,11 @@ describe('présentation des règles: contenu', () => {
     expect(rulesCards(cfg({ maxPlayers: 2 }))[0]!.chips[0]).toBe('Deux dessinateurs');
   });
 
+  it('formats longs: 32 et 64 cases annoncés comme « Format longue durée »; jamais en dessous de 32', () => {
+    for (const n of [32, 64]) expect(rulesCards(cfg({ totalCases: n }))[0]!.chips).toEqual(['Jusqu’à 4 dessinateurs', `${n} cases`, 'Format longue durée']);
+    expect(rulesCards(cfg({ totalCases: 16 }))[0]!.chips).not.toContain('Format longue durée');
+  });
+
   it('le thème réel n’est jamais une donnée de la présentation', () => {
     const view = { total_cases: 8, max_players: 4, draw_seconds: 120, vote_seconds: 60, theme_secret: true, theme: 'LE VRAI THEME', host: 'Anim' };
     expect(JSON.stringify(rulesConfig(view))).not.toContain('VRAI');

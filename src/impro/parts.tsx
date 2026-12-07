@@ -1,5 +1,7 @@
-import { useMemo } from 'react';
-import { ToyButton } from '../ui';
+import { useMemo, useState } from 'react';
+import { ToyButton, ToyDialog } from '../ui';
+import { LongProgress, PageNav } from '../ui/LongProgress';
+import { TAIL, isCompact, pageSlice } from './long';
 import { CaseImage, useSignedImages, type ImgStatus, type SignedImages } from './images';
 import { signedUrls } from './api';
 import { qrMatrix } from './qr';
@@ -10,6 +12,42 @@ import type { ImproCase, ImproPlayer, ImproProposal, ImproView } from './types';
 /** Les adresses de lecture durent 10 min: elles sont renouvelées seules pendant que l'écran reste ouvert. */
 const IMAGE_SOURCE = { sign: signedUrls, renewAfterMs: 8 * 60_000 };
 export const useImproImages = (paths: readonly string[]): SignedImages => useSignedImages(paths, IMAGE_SOURCE);
+
+/**
+ * Chemins d'images à signer pour cette vue. Formats courts: tout ce que la vue contient (inchangé). Formats longs (> 16 cases): la case en cours et
+ * les dernières cases survivantes seulement; la planche complète signe ses pages à la demande (`CasesPager`).
+ */
+export function viewImagePaths(view: Pick<ImproView, 'total_cases' | 'position' | 'proposals' | 'cases'>): string[] {
+  if (!isCompact(view.total_cases)) return [...new Set([...view.proposals.map((p) => p.image_path), ...view.cases.map((c) => c.image_path)])];
+  const tail = [...view.cases].sort((a, b) => a.position - b.position).slice(-2 * TAIL);
+  return [...new Set([...tail.map((c) => c.image_path), ...view.proposals.filter((p) => p.position === view.position).map((p) => p.image_path)])];
+}
+
+/** Planche complète par groupes de 16 cases: seules les images de la page affichée sont demandées et montées. */
+export function CasesPager({ cases, total, start }: { cases: readonly ImproCase[]; total: number; start?: number }) {
+  const sorted = useMemo(() => [...cases].sort((a, b) => a.position - b.position), [cases]);
+  const [page, setPage] = useState(() => Math.floor((Math.max(start ?? sorted.length, 1) - 1) / 16));
+  const { from, to } = pageSlice(page, total);
+  const slice = sorted.filter((c) => c.position > from && c.position <= to);
+  const images = useImproImages(slice.map((c) => c.image_path));
+  return (
+    <div className="imp-pager" data-testid="cases-pager">
+      <PageNav page={page} total={total} onPage={setPage} />
+      <ol className="imp-strip" style={{ ['--cols' as string]: 4 }} aria-label="La BD jusqu’ici">
+        {Array.from({ length: to - from }, (_, k) => {
+          const pos = from + k + 1;
+          const c = slice.find((x) => x.position === pos);
+          return (
+            <li key={pos} className={`imp-strip__slot ${c ? 'is-filled' : ''}`}>
+              {c ? <CaseImage path={c.image_path} images={images} alt={`Case ${pos}, par ${c.author}`} className="imp-thumb" /> : <span className="imp-strip__empty" aria-hidden="true">{pos}</span>}
+              <span className="imp-strip__no">{pos}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
 
 /** Chronomètre aligné sur l'horloge du serveur; se fige en pause. */
 export function Timer({ view, offset, className = '' }: { view: Pick<ImproView, 'deadline_at' | 'paused' | 'seconds_left'>; offset: number; className?: string }) {
@@ -27,7 +65,26 @@ export function Timer({ view, offset, className = '' }: { view: Pick<ImproView, 
 
 /** La BD en construction: les cases retenues, puis l'emplacement de la prochaine. */
 /** `fit` (écran de diffusion): colonnes et largeur de case en unités `--u`, calculées pour tenir dans la zone. */
-export function Strip({ cases, total, next, images, className = '', cols, fit }: { cases: readonly ImproCase[]; total: number; next?: number | null; images: SignedImages; className?: string; cols?: number; fit?: { cols: number; cw: number } }) {
+export function Strip(props: { cases: readonly ImproCase[]; total: number; next?: number | null; images: SignedImages; className?: string; cols?: number; fit?: { cols: number; cw: number } }) {
+  return isCompact(props.total) ? <StripLong cases={props.cases} total={props.total} next={props.next} images={props.images} /> : <StripShort {...props} />;
+}
+
+/** Formats longs: « Case 37/64 », barre de progression, dernières cases survivantes et accès à la planche complète. */
+function StripLong({ cases, total, next, images }: { cases: readonly ImproCase[]; total: number; next?: number | null; images: SignedImages }) {
+  const [open, setOpen] = useState(false);
+  const sorted = useMemo(() => [...cases].sort((a, b) => a.position - b.position), [cases]);
+  const tail = sorted.slice(-TAIL).map((c) => ({ index: c.position - 1, node: <CaseImage path={c.image_path} images={images} alt={`Case ${c.position}, par ${c.author}`} className="imp-thumb" /> }));
+  return (
+    <>
+      <LongProgress total={total} current={next ?? total} done={sorted.length} tail={tail} onOpen={() => setOpen(true)} />
+      <ToyDialog open={open} title="La BD jusqu’ici" onClose={() => setOpen(false)} actions={<ToyButton variant="primary" onClick={() => setOpen(false)}>Fermer</ToyButton>}>
+        {open && <CasesPager cases={sorted} total={total} />}
+      </ToyDialog>
+    </>
+  );
+}
+
+function StripShort({ cases, total, next, images, className = '', cols, fit }: { cases: readonly ImproCase[]; total: number; next?: number | null; images: SignedImages; className?: string; cols?: number; fit?: { cols: number; cw: number } }) {
   const slots = Array.from({ length: total }, (_, i) => cases.find((c) => c.position === i + 1));
   return (
     <ol className={`imp-strip ${className}`} style={fit ? { gridTemplateColumns: `repeat(${fit.cols}, calc(var(--u) * ${fit.cw.toFixed(2)}))`, justifyContent: 'center' } : { ['--cols' as string]: cols ?? Math.min(total, 4) }} aria-label="La BD jusqu’ici">

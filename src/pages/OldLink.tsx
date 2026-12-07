@@ -13,7 +13,7 @@ export function OldLinkPage({ kind }: { kind: 'invite' | 'other' }) {
         <p className="plain-text">
           {kind === 'invite'
             ? 'Elle date d’une ancienne version de l’application (mode Survivor), qui a été supprimée. Demande un nouveau lien d’invitation à la personne qui t’a invité, ou lance une partie toi-même.'
-            : 'Cadavre Exquis et Survivor n’existent plus : l’application s’appelle maintenant Cases Impro, un seul jeu qui se joue de deux façons, chacun à son rythme ou tous ensemble en direct. Les anciens dessins ont été supprimés.'}
+            : 'Cadavre Exquis et Survivor n’existent plus : l’application s’appelle maintenant Cases Impro, un seul jeu qui se joue seul (Solo) ou tous ensemble (Multi). Les anciens dessins ont été supprimés.'}
         </p>
         <div className="row-buttons">
           <ToyButton variant="primary" icon="play" href={hrefOf({ name: 'home' })}>Ouvrir Cases Impro</ToyButton>

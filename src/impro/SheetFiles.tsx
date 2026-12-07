@@ -40,7 +40,7 @@ export function SheetFiles({ files }: { files: readonly SheetFile[] }) {
       <ol className="sheet-files__list">
         {files.map((f, i) => (
           <li key={f.name} className="sheet-files__item">
-            {urls[i] && <img src={urls[i]} alt={`Image ${i + 1} sur ${files.length} de la BD`} width={1080} height={1350} />}
+            {urls[i] && <img src={urls[i]} alt={`Image ${i + 1} sur ${files.length} de la BD`} width={1080} height={1350} loading="lazy" decoding="async" />}
             <div className="sheet-files__row">
               <span className="sheet-files__no">Image {i + 1}/{files.length}</span>
               <ToyButton variant="soft" size="s" icon="download" aria-label={`Enregistrer l’image ${i + 1} sur ${files.length}`} onClick={() => download(f.blob, f.name)}>Enregistrer</ToyButton>

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
+import { ASYNC_ENABLED } from '../app/features';
 import { go, hrefOf } from '../app/router';
 import { PixelIcon, ScreenHeader, ToyButton } from '../ui';
 import { ChiefPortrait, SceneArt } from '../solo/art';
+import { SoloEstimate } from '../solo/SoloEstimate';
 import { DEFAULT_SOLO_CASES, SOLO_FORMATS, describeFormat } from '../solo/config';
 import { createGame, fetchRules, matchmake } from './api';
 import { AsyncOptions, ConfigForm, defaultAsyncConfig, defaultLiveConfig, errorText, toPatch, tokenFromInput, type AsyncConfig, type LiveConfig } from './forms';
@@ -12,8 +14,8 @@ import { useGames } from './useGames';
 import './home.css';
 
 /**
- * Accueil de Cases Impro: un menu de jeu. Solo et Multi asynchrone sont deux grandes cartes qui lancent la partie tout de suite
- * (aucun écran de réglage); les réglages se cachent derrière une roue dentée. Le Live garde son entrée et son parcours.
+ * Accueil de Cases Impro: un menu de jeu. Solo et Multi (asynchrone, tant qu'il est affiché) sont deux grandes cartes qui lancent la partie tout de suite
+ * (aucun écran de réglage); les réglages se cachent derrière une roue dentée. Le Multi (identifiant interne `live`) garde son entrée et son parcours.
  */
 export function PlayScreen() {
   const [rules, setRules] = useState<ImproRules | null>(null);
@@ -106,36 +108,39 @@ export function PlayScreen() {
                   {SOLO_FORMATS.map((f) => <option key={f.cases} value={f.cases}>{describeFormat(f)}</option>)}
                 </select>
               </label>
+              <SoloEstimate cases={soloCases} />
             </div>
           )}
         </div>
 
-        <div className="hm-card hm-card--async">
-          <button type="button" className="hm-card__main" aria-label="Jouer en Multi asynchrone" disabled={!!asyncBusy} onClick={() => void startAsync('find')}>
-            <span className="hm-scenes" aria-hidden="true"><SceneArt scene="house" size={56} /><SceneArt scene="sun" size={56} /><SceneArt scene="moon" size={56} /></span>
-            <span className="hm-card__text">
-              <strong className="hm-card__title">Multi asynchrone</strong>
-              <span className="hm-card__tag">Ensemble, chacun à son rythme.</span>
-            </span>
-            <span className="hm-go" aria-hidden="true">{asyncBusy === 'find' ? 'Ouverture…' : <><PixelIcon name="play" size={20} /> Jouer</>}</span>
-          </button>
-          <button type="button" className="hm-gear" disabled={!!asyncBusy || !rules} aria-expanded={advanced} aria-label={advanced ? 'Masquer les options avancées' : 'Options avancées'} onClick={() => setAdvanced((a) => !a)}>
-            <PixelIcon name="gear" size={22} />
-          </button>
-          {advanced && rules && asyncCfg && (
-            <div className="hm-card__panel">
-              <AsyncOptions rules={rules} value={asyncCfg} onChange={setAsyncCfg} disabled={!!asyncBusy} />
-              <p className="hint">Ces réglages valent pour la recherche de partie comme pour une partie privée. Seules les parties aux réglages identiques sont réunies.</p>
-            </div>
-          )}
-        </div>
+        {ASYNC_ENABLED && (
+          <div className="hm-card hm-card--async">
+            <button type="button" className="hm-card__main" aria-label="Jouer en Multi asynchrone" disabled={!!asyncBusy} onClick={() => void startAsync('find')}>
+              <span className="hm-scenes" aria-hidden="true"><SceneArt scene="house" size={56} /><SceneArt scene="sun" size={56} /><SceneArt scene="moon" size={56} /></span>
+              <span className="hm-card__text">
+                <strong className="hm-card__title">Multi asynchrone</strong>
+                <span className="hm-card__tag">Ensemble, chacun à son rythme.</span>
+              </span>
+              <span className="hm-go" aria-hidden="true">{asyncBusy === 'find' ? 'Ouverture…' : <><PixelIcon name="play" size={20} /> Jouer</>}</span>
+            </button>
+            <button type="button" className="hm-gear" disabled={!!asyncBusy || !rules} aria-expanded={advanced} aria-label={advanced ? 'Masquer les options avancées' : 'Options avancées'} onClick={() => setAdvanced((a) => !a)}>
+              <PixelIcon name="gear" size={22} />
+            </button>
+            {advanced && rules && asyncCfg && (
+              <div className="hm-card__panel">
+                <AsyncOptions rules={rules} value={asyncCfg} onChange={setAsyncCfg} disabled={!!asyncBusy} />
+                <p className="hint">Ces réglages valent pour la recherche de partie comme pour une partie privée. Seules les parties aux réglages identiques sont réunies.</p>
+              </div>
+            )}
+          </div>
+        )}
 
-        <section className="hm-live" aria-label="Discord / Live">
+        <section className="hm-live" aria-label="Multi">
           <div className="hm-live__head">
             <PixelIcon name="share" size={24} />
             <div>
-              <h2>Discord / Live</h2>
-              <p>Tous ensemble, en direct : sur Discord ou devant un écran.</p>
+              <h2>Multi</h2>
+              <p>Ensemble, case après case.</p>
             </div>
           </div>
           {creating && rules && config ? (
@@ -148,14 +153,14 @@ export function PlayScreen() {
             </>
           ) : (
             <div className="row-buttons">
-              <ToyButton variant="soft" icon="plus" disabled={!rules} onClick={() => setCreating(true)}>Ouvrir une salle live</ToyButton>
+              <ToyButton variant="soft" icon="plus" disabled={!rules} onClick={() => setCreating(true)}>Ouvrir une salle Multi</ToyButton>
             </div>
           )}
         </section>
 
         <div className="hm-more">
           <ToyButton variant="ghost" size="s" icon="share" aria-expanded={joinOpen} onClick={() => setJoinOpen((o) => !o)}>Rejoindre des amis</ToyButton>
-          <ToyButton variant="ghost" size="s" icon="pages" disabled={!asyncCfg || !!asyncBusy} onClick={() => void startAsync('private')}>{asyncBusy === 'private' ? 'Création…' : 'Partie privée entre amis'}</ToyButton>
+          {ASYNC_ENABLED && <ToyButton variant="ghost" size="s" icon="pages" disabled={!asyncCfg || !!asyncBusy} onClick={() => void startAsync('private')}>{asyncBusy === 'private' ? 'Création…' : 'Partie privée entre amis'}</ToyButton>}
         </div>
         {joinOpen && (
           <div className="imp-inline hm-join">

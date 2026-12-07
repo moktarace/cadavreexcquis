@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { ASYNC_ENABLED } from '../app/features';
 import { myGames } from './api';
 import { errorText } from './forms';
 import { bucketOf } from './steps';
@@ -25,7 +26,7 @@ export function GamesProvider({ children }: { children: ReactNode }) {
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let alive = true;
-    const load = () => myGames().then((g) => alive && (setGames(g), setError(null)), (e) => alive && setError(errorText(e)));
+    const load = () => myGames().then((g) => alive && (setGames(ASYNC_ENABLED ? g : g.filter((x) => x.mode !== 'async')), setError(null)), (e) => alive && setError(errorText(e)));
     void load();
     const again = () => document.visibilityState === 'visible' && void load();
     const t = setInterval(again, 30_000);

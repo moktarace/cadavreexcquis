@@ -50,7 +50,7 @@ await step('accueil: la promesse, les trois entrées, les actions rapides, aucun
   await seen('CASES IMPRO');
   await seen('Dessine. Improvise. Recommence.');
   for (const name of ['Jouer', 'Mes parties', 'Réglages']) await page.getByRole('link', { name }).first().waitFor(T);
-  for (const name of ['Jouer en Solo', 'Jouer en Multi asynchrone', 'Partie privée entre amis', 'Ouvrir une salle live', 'Rejoindre des amis']) await page.getByRole('button', { name }).waitFor(T);
+  for (const name of ['Jouer en Solo', 'Ouvrir une salle Multi', 'Rejoindre des amis']) await page.getByRole('button', { name }).waitFor(T);
   const text = await body();
   const old = text.match(/cadavre|survivor|tampon|encre|récompense|succès|laboratoire|boutique|arbitre/i);
   if (old) throw new Error(`mention d'un ancien produit: ${old[0]}`);
@@ -113,21 +113,36 @@ await step('base réinitialisée, application rechargée: nouvelle session et no
   const created = signups() - signupsBefore;
   if (created !== 1) throw new Error(`${created} comptes créés (1 attendu, pas de boucle)`);
   await page.goto(`${BASE}#/`);
-  await seen('Ensemble, chacun à son rythme.');
+  await seen('Ensemble, case après case.');
   await shot('04-apres-reinitialisation');
 });
 
 await step('base réinitialisée pendant que l\'application est ouverte: l\'action suivante repart sur un compte neuf', async () => {
   await page.goto(BASE);
-  await seen('Ensemble, chacun à son rythme.');
+  await seen('Ensemble, case après case.');
   const signupsBefore = signups();
   await fake.db.query('delete from auth.users');
-  await page.getByRole('button', { name: 'Partie privée entre amis' }).click();
-  await page.waitForURL(/#\/game\//, T);
+  await page.getByRole('button', { name: 'Ouvrir une salle Multi' }).click();
+  await page.getByRole('button', { name: 'Créer la salle', exact: true }).click();
+  await page.waitForURL(/#\/host\//, T);
   const gamesCount = (await fake.db.query('select count(*)::int n from impro_games')).rows[0].n;
   if (gamesCount !== 1) throw new Error(`${gamesCount} parties`);
   if (signups() - signupsBefore !== 1) throw new Error(`${signups() - signupsBefore} comptes créés`);
   await shot('05-reprise-en-cours');
+});
+
+await step('Multi asynchrone masqué par défaut: absent de l\'accueil et de Mes parties, mais un lien direct vers une partie existante fonctionne encore', async () => {
+  // Une partie asynchrone déjà en base (créée par un autre joueur) et ouverte depuis son lien direct.
+  const [{ id: owner }] = (await fake.db.query('select id from profiles limit 1')).rows;
+  const g = (await fake.db.as(owner, "select public.impro_create_game('async', 'invite', 'Thème caché', 4, 3, null, null, true, false) r"))[0].r;
+  await page.goto(`${BASE}#/`);
+  await seen('Ensemble, case après case.');
+  for (const name of ['Jouer en Multi asynchrone', 'Partie privée entre amis']) if (await page.getByRole('button', { name }).count()) throw new Error(`« ${name} » visible`);
+  if ((await body()).match(/asynchrone|discord/i)) throw new Error('mention publique du Multi asynchrone ou de Discord');
+  await page.goto(`${BASE}#/game/${g.game.id}`);
+  await seen('On attend les dessinateurs');
+  await seen('Thème caché');
+  await shot('05b-lien-direct-async');
 });
 
 await step('administration: refusée à un joueur, banque de thèmes et maintenance pour un administrateur', async () => {

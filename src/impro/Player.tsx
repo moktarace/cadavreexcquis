@@ -10,7 +10,8 @@ import { cancelGame, castVote, leaveGame, startGame, submitProposal, uploadPropo
 import { ExportPanel } from './ExportPanel';
 import { errorText } from './forms';
 import { CoinGate, CoinReplay } from './CoinVerdict';
-import { PlayerChips, ProposalCard, Strip, Timer, basePath, CopyButton, useImproImages } from './parts';
+import { isCompact } from './long';
+import { CasesPager, PlayerChips, ProposalCard, Strip, Timer, basePath, CopyButton, useImproImages, viewImagePaths } from './parts';
 import { ACTION_TEXTS, COIN_TEXTS, STEP_TITLES, improLink, methodNote, phaseSummary } from './steps';
 import type { ImproView } from './types';
 import { RoundsButton } from './Rounds';
@@ -27,7 +28,7 @@ const home = () => go({ name: 'games' });
 
 export function PlayerScreen({ id }: { id: string }) {
   const { view, error, offset, refresh, apply } = useImproGame(id);
-  const images = useImproImages(view ? [...new Set([...view.proposals.map((p) => p.image_path), ...view.cases.map((c) => c.image_path)])] : []);
+  const images = useImproImages(view ? viewImagePaths(view) : []);
   // Le dessin en cours n'est jamais retiré brutalement: si la phase se termine pendant qu'on dessine, l'éditeur reste avec un message.
   const [editing, setEditing] = useState<number | null>(null);
   const [declined, setDeclined] = useState<number | null>(null);
@@ -398,7 +399,7 @@ function DrawView({ view, offset, images, late, onSent, onLeave }: Ctx & { late:
     >
       <ToyDialog open={peek} title="La BD jusqu’ici" onClose={() => setPeek(false)} actions={<ToyButton variant="primary" onClick={() => setPeek(false)}>Retour au dessin</ToyButton>}>
         <p className="hint">Ton dessin en cours reste là, intact.</p>
-        {view.cases.length ? <Strip cases={view.cases} total={view.total_cases} next={view.position} images={images} /> : <p className="plain-text">Aucune case retenue pour l’instant: tu dessines la première.</p>}
+        {view.cases.length ? (isCompact(view.total_cases) ? <CasesPager cases={view.cases} total={view.total_cases} /> : <Strip cases={view.cases} total={view.total_cases} next={view.position} images={images} />) : <p className="plain-text">Aucune case retenue pour l’instant: tu dessines la première.</p>}
       </ToyDialog>
       <ToyDialog
         open={confirm}

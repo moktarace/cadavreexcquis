@@ -8,6 +8,8 @@ import { SheetFiles, useSheetFiles } from '../impro/SheetFiles';
 import { Briefing, BriefingRecap, Coin, PixelIcon, ScreenHeader, ToyButton, ToyDialog } from '../ui';
 import { ChiefSays, FamilyIcon, type Mood } from './art';
 import { BRIEFING, caseOf, faceLine, pileLine, stepId } from './briefings';
+import { isCompact, pageSlice, tailIndexes } from '../impro/long';
+import { LongProgress, PageNav } from '../ui/LongProgress';
 import { boardColumns } from './config';
 import { SoloDrawing } from './drawing';
 import {
@@ -49,7 +51,31 @@ function useLeaveGuard(active: boolean, onAttempt: () => void, off: { current: b
   }, [active, off]);
 }
 
+/** Planche complète des formats longs, par groupes de 16 cases: seules les cases de la page affichée sont montées. */
+function SoloPages({ list, total, current }: { list: readonly SoloDrawing[]; total: number; current: number }) {
+  const [page, setPage] = useState(() => Math.floor((Math.max(Math.min(list.length, total), 1) - 1) / 16));
+  const { from, to } = pageSlice(page, total);
+  return (
+    <div className="solo-pages">
+      <PageNav page={page} total={total} onPage={setPage} />
+      <ol className="imp-strip" style={{ ['--cols' as string]: 4 }} aria-label="La BD jusqu’ici">
+        {Array.from({ length: to - from }, (_, k) => {
+          const i = from + k;
+          const d = list[i];
+          return (
+            <li key={i} className={`imp-strip__slot ${d ? 'is-filled' : ''} ${current === i + 1 ? 'is-next' : ''}`}>
+              {d ? <img className="imp-thumb" src={d.url} alt={`Case ${i + 1}`} /> : <span className="imp-strip__empty" aria-hidden="true">{i + 1}</span>}
+              <span className="imp-strip__no">{i + 1}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
 function Strip({ list, total, next }: { list: readonly SoloDrawing[]; total: number; next?: number }) {
+  if (isCompact(total)) return <SoloPages list={list} total={total} current={next ?? list.length} />;
   return (
     <ol className="imp-strip" aria-label="La BD jusqu’ici">
       {Array.from({ length: total }, (_, i) => {
@@ -178,6 +204,23 @@ function Zoom({ list, total, index, onIndex, onClose }: { list: readonly SoloDra
 /** Progression de la BD: cases survivantes en miniatures, case en cours mise en évidence, cases à venir vides. */
 function SoloBoard({ survivors, total, current, celebrate = false }: { survivors: readonly SoloDrawing[]; total: number; current: number; celebrate?: boolean }) {
   const [zoom, setZoom] = useState<number | null>(null);
+  const [all, setAll] = useState(false);
+  if (isCompact(total)) {
+    // Formats longs: compteur, barre, dernières cases survivantes et accès à la planche complète (jamais 64 miniatures d'un coup).
+    const tail = tailIndexes(survivors.length).map((i) => ({
+      index: i,
+      node: <button type="button" aria-label={`Revoir la case ${i + 1}`} onClick={() => setZoom(i)}><img src={survivors[i]!.url} alt="" /></button>,
+    }));
+    return (
+      <div className="solo-board solo-board--long">
+        <LongProgress total={total} current={current} done={survivors.length} tail={tail} onOpen={() => setAll(true)} />
+        <Zoom list={survivors} total={total} index={zoom} onIndex={setZoom} onClose={() => setZoom(null)} />
+        <ToyDialog open={all} title="La BD jusqu’ici" onClose={() => setAll(false)} actions={<ToyButton variant="primary" onClick={() => setAll(false)}>Fermer</ToyButton>}>
+          {all && <SoloPages list={survivors} total={total} current={current} />}
+        </ToyDialog>
+      </div>
+    );
+  }
   return (
     <div className="solo-board">
       <p className="solo-board__label">Case {current} sur {total}</p>
@@ -380,8 +423,12 @@ function Flip({ game, jokerSeen, onFlip, onJoker, onAccept, onQuit }: {
 
 /** La planche finale: les cases se révèlent l'une après l'autre (« Tout afficher » passe l'animation), chacune s'agrandit au toucher. */
 function Sheet({ list, total }: { list: readonly SoloDrawing[]; total: number }) {
-  const [shown, setShown] = useState(() => (reducedMotion() ? list.length : 0));
+  const compact = isCompact(total);
+  // Formats longs: pas de révélation case par case (64 × 0,4 s), planche par groupes de 16.
+  const [shown, setShown] = useState(() => (reducedMotion() || compact ? list.length : 0));
   const [zoom, setZoom] = useState<number | null>(null);
+  const [page, setPage] = useState(0);
+  const { from, to } = compact ? pageSlice(page, total) : { from: 0, to: list.length };
   useEffect(() => {
     if (shown >= list.length) return;
     const t = window.setTimeout(() => setShown((n) => n + 1), 420);
@@ -391,19 +438,23 @@ function Sheet({ list, total }: { list: readonly SoloDrawing[]; total: number })
   return (
     <div className="solo-sheet-wrap">
       <ol className="solo-sheet" style={{ ['--cols' as string]: cols }} aria-label="La BD finale" data-total={total}>
-        {list.map((d, i) => (
-          <li key={i} className={`solo-sheet__cell ${i < shown ? 'is-shown' : ''}`}>
-            {i < shown ? (
-              <button type="button" aria-label={`Agrandir la case ${i + 1}`} onClick={() => setZoom(i)}>
-                <img src={d.url} alt={`Case ${i + 1}`} />
-                <span className="solo-sheet__no">{i + 1}</span>
-              </button>
-            ) : (
-              <span className="solo-sheet__back" aria-hidden="true">?</span>
-            )}
-          </li>
-        ))}
+        {list.slice(from, to).map((d, k) => {
+          const i = from + k;
+          return (
+            <li key={i} className={`solo-sheet__cell ${i < shown ? 'is-shown' : ''}`}>
+              {i < shown ? (
+                <button type="button" aria-label={`Agrandir la case ${i + 1}`} onClick={() => setZoom(i)}>
+                  <img src={d.url} alt={`Case ${i + 1}`} />
+                  <span className="solo-sheet__no">{i + 1}</span>
+                </button>
+              ) : (
+                <span className="solo-sheet__back" aria-hidden="true">?</span>
+              )}
+            </li>
+          );
+        })}
       </ol>
+      {compact && <PageNav page={page} total={total} onPage={setPage} />}
       {shown < list.length && <ToyButton variant="ghost" size="s" onClick={() => setShown(list.length)}>Tout afficher</ToyButton>}
       <Zoom list={list.slice(0, shown)} total={total} index={zoom} onIndex={setZoom} onClose={() => setZoom(null)} />
     </div>
@@ -503,7 +554,11 @@ function SoloPlay({ cases, onReplay }: { cases: number; onReplay: () => void }) 
     try {
       const g = ref.current;
       const images = await Promise.all(g.survivors.map((d) => createImageBitmap(new Blob([d.png as BlobPart], { type: 'image/png' }))));
-      sheet.deliver(await sheetFiles(images, g.theme, [], SHEET_FOOTER_SOLO));
+      try {
+        sheet.deliver(await sheetFiles(images, g.theme, [], SHEET_FOOTER_SOLO));
+      } finally {
+        for (const i of images) i.close();
+      }
       setExported(true);
     } catch {
       setExportError('L’export n’a pas pu être préparé: réessaie.');

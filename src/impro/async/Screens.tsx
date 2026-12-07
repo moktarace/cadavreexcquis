@@ -7,9 +7,10 @@ import { castVote, leaveGame } from '../api';
 import { CoinReplay } from '../CoinVerdict';
 import { ExportPanel, composeSheet } from '../ExportPanel';
 import { SheetFiles, useSheetFiles } from '../SheetFiles';
+import { isCompact } from '../long';
 import { errorText } from '../forms';
 import { IMAGE_HINTS, voteEnabled, type ImgStatus } from '../images';
-import { Timer } from '../parts';
+import { CasesPager, Timer } from '../parts';
 import { RoundsButton } from '../Rounds';
 import { followUpText, methodNote, type NotifState } from '../steps';
 import { SoloFallback, useAgain } from './actions';
@@ -323,7 +324,8 @@ function Ended({ view, images }: Ctx) {
       <h2 className="as-title">{done ? 'Votre BD est née !' : gone ? 'Dessins supprimés' : 'Partie interrompue'}</h2>
       <p className="as-sub">{view.theme}{view.cases.length > 0 && <> · {view.cases.length} case{view.cases.length > 1 ? 's' : ''}</>}</p>
       {gone && <p className="plain-text">Les dessins de cette partie ont été supprimés du serveur, comme annoncé. Il ne reste que le souvenir : lance une nouvelle partie quand tu veux.</p>}
-      {!gone && view.cases.length > 0 && (
+      {!gone && view.cases.length > 0 && isCompact(view.total_cases) && <CasesPager cases={view.cases} total={view.total_cases} start={view.cases.length} />}
+      {!gone && view.cases.length > 0 && !isCompact(view.total_cases) && (
         <ol className="as-sheet" style={{ ['--cols' as string]: view.total_cases === 4 ? 2 : view.total_cases <= 8 ? 3 : 4 }} aria-label="La BD">
           {view.cases.map((c) => (
             <li key={c.position} className="as-sheet__cell">

@@ -1,0 +1,14 @@
+/* Progression et planche des formats longs (32 et 64 cases). Préfixe `lf-`. */
+.lf { display: grid; gap: 6px; justify-items: start; }
+.lf > * { margin: 0; }
+.lf__count { color: var(--ink); font: 900 1.05rem var(--font-body); }
+.lf__bar { width: 100%; max-width: 360px; height: 12px; border: 2px solid var(--ink); border-radius: var(--radius-pill); background: #fff; overflow: hidden; }
+.lf__bar span { display: block; height: 100%; background: var(--green); transition: width 300ms ease-out; }
+.lf__tail { display: flex; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.lf__thumb { position: relative; width: 64px; aspect-ratio: 4 / 3; border: 2px solid var(--ink); border-radius: 6px; background: #fff; overflow: hidden; }
+.lf__thumb img, .lf__thumb .imp-img, .lf__thumb .as-img { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
+.lf__thumb button { all: unset; display: block; width: 100%; height: 100%; cursor: zoom-in; }
+.lf__no { position: absolute; left: 0; top: 0; padding: 0 4px; border-bottom-right-radius: 6px; background: var(--ink); color: #fff; font: 900 0.62rem / 1.4 var(--font-body); }
+.lf__nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.lf__page { color: var(--ink); font: 900 0.85rem var(--font-body); text-align: center; }
+@media (prefers-reduced-motion: reduce) { .lf__bar span { transition: none; } }

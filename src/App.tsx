@@ -52,7 +52,7 @@ function Screens({ route }: { route: Route }) {
   return (
     <GamesProvider>
       <div className="app-shell">
-        {!online && <p className="offline-banner" role="status">Hors connexion : le Solo reste jouable. Le Multi asynchrone et le Live reprendront au retour du réseau.</p>}
+        {!online && <p className="offline-banner" role="status">Hors connexion : le Solo reste jouable. Le Multi reprendra au retour du réseau.</p>}
         <main>
           <Page route={route} />
         </main>

@@ -45,8 +45,8 @@ function play(cases: number, coin: (i: number) => number, joker: (i: number) => 
 }
 
 describe('formats', () => {
-  it('quatre longueurs: dessins, pile ou face et Jokers attendus', () => {
-    expect(SOLO_FORMATS.map((f) => [f.cases, f.drawings, f.flips, f.jokers])).toEqual([[4, 6, 2, 0], [6, 10, 4, 1], [8, 14, 6, 1], [16, 30, 14, 2]]);
+  it('six longueurs: dessins, pile ou face et Jokers attendus', () => {
+    expect(SOLO_FORMATS.map((f) => [f.cases, f.drawings, f.flips, f.jokers])).toEqual([[4, 6, 2, 0], [6, 10, 4, 1], [8, 14, 6, 1], [16, 30, 14, 2], [32, 62, 30, 4], [64, 126, 62, 8]]);
     for (const f of SOLO_FORMATS) {
       expect(f.drawings).toBe(2 * f.cases - 2);
       expect(f.flips).toBe(f.cases - 2);

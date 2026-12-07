@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { displayJoin } from './api';
-import { PlayerChips, ProposalCard, QrCode, Strip, Timer, basePath, useImproImages } from './parts';
+import { CaseImage } from './images';
+import { isCompact, progressPercent, TAIL } from './long';
+import { PlayerChips, ProposalCard, QrCode, Strip, Timer, basePath, useImproImages, viewImagePaths } from './parts';
 import { gridFit } from './layout';
 import { CoinGate } from './CoinVerdict';
 import { COIN_TEXTS, deletionNotice, improLink } from './steps';
@@ -9,7 +11,7 @@ import { RulesDeck } from './rules/RulesDeck';
 import type { ImproView } from './types';
 import { useImproGame } from './useGame';
 
-/** Écran de diffusion (16:9, lecture seule): c'est la fenêtre que l'animateur partage sur Discord ou projette. Aucune commande, aucune donnée privée. */
+/** Écran de diffusion (16:9, lecture seule): c'est la fenêtre que l'animateur partage (écran partagé, visioconférence) ou projette. Aucune commande, aucune donnée privée. */
 export function DisplayScreen({ token }: { token: string }) {
   const [gameId, setGameId] = useState<string | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
@@ -42,7 +44,7 @@ export function DisplayScreen({ token }: { token: string }) {
   }, []);
 
   const { view, error, offset } = useImproGame(gameId, true);
-  const images = useImproImages(view ? [...new Set([...view.proposals.map((p) => p.image_path), ...view.cases.map((c) => c.image_path)])] : []);
+  const images = useImproImages(view ? viewImagePaths(view) : []);
 
   return (
     <div className="imp-display" data-step={view?.step ?? 'connecting'}>
@@ -100,7 +102,7 @@ function Stage({ view, offset, images }: { view: ImproView; offset: number; imag
         <div className="imp-d-stage" key={`drawing-${view.position}`} data-dense={view.counts.players > 8 ? '' : undefined}>
           {header}
           <div className="imp-d-main">
-            <Strip cases={view.cases} total={view.total_cases} next={view.position} images={images} className="imp-strip--display" fit={(({ cols, cw }) => ({ cols, cw }))(gridFit(view.total_cases, 54, 37, 0.8, 0))} />
+            {isCompact(view.total_cases) ? <DisplayLong view={view} images={images} /> : <Strip cases={view.cases} total={view.total_cases} next={view.position} images={images} className="imp-strip--display" fit={(({ cols, cw }) => ({ cols, cw }))(gridFit(view.total_cases, 54, 37, 0.8, 0))} />}
             <aside className="imp-d-side">
               <p className="imp-d-prompt">Dessinez la case {view.position}</p>
               <Timer view={view} offset={offset} className="imp-d-timer" />
@@ -140,7 +142,7 @@ function Stage({ view, offset, images }: { view: ImproView; offset: number; imag
         <div className="imp-d-stage" key={`result-${view.position}`}>
           {header}
           <CoinGate key={`${view.position}-${view.phase_at}`} coin={current?.coin ?? null} winner={current?.label ?? ''} phaseAt={view.phase_at} offset={offset} keep={false}>
-          <div className="imp-d-result">
+          <div className={`imp-d-result ${isCompact(view.total_cases) ? 'imp-d-result--long' : ''}`}>
             {winner && (
               <div className="imp-d-winner">
                 <p className="imp-d-prompt">{current?.coin ? `${COIN_TEXTS.spoke} ${COIN_TEXTS.survivor}` : 'La case survivante'}</p>
@@ -152,7 +154,7 @@ function Stage({ view, offset, images }: { view: ImproView; offset: number; imag
             </CardGrid>
           </div>
           </CoinGate>
-          <Strip cases={view.cases} total={view.total_cases} next={null} images={images} fit={{ cols: view.total_cases, cw: Math.min(8.5, (93 - (view.total_cases - 1) * 0.8) / view.total_cases) }} className="imp-strip--foot" />
+          {isCompact(view.total_cases) ? <DisplayLong view={view} images={images} foot /> : <Strip cases={view.cases} total={view.total_cases} next={null} images={images} fit={{ cols: view.total_cases, cw: Math.min(8.5, (93 - (view.total_cases - 1) * 0.8) / view.total_cases) }} className="imp-strip--foot" />}
         </div>
       );
     }
@@ -165,9 +167,9 @@ function Stage({ view, offset, images }: { view: ImproView; offset: number; imag
           {done ? (
             <>
               <h1 className="imp-d-title imp-d-title--small">La BD est terminée !</h1>
-              <Strip cases={view.cases} total={view.total_cases} images={images} className="imp-strip--final imp-strip--display" fit={(({ cols, cw }) => ({ cols, cw }))(gridFit(view.total_cases, 93, 26, 0.8, 0))} />
+              {isCompact(view.total_cases) ? <DisplayLong view={view} images={images} final /> : <Strip cases={view.cases} total={view.total_cases} images={images} className="imp-strip--final imp-strip--display" fit={(({ cols, cw }) => ({ cols, cw }))(gridFit(view.total_cases, 93, 26, 0.8, 0))} />}
               <p className="imp-d-credits">Dessinée par {authors.join(', ')}</p>
-              <p className={`imp-d-sub ${view.total_cases > 8 ? 'imp-d-sub--small' : ''}`}>{view.cases.map((c) => `${c.position}. ${c.author}`).join('  ·  ')}</p>
+              {!isCompact(view.total_cases) && <p className={`imp-d-sub ${view.total_cases > 8 ? 'imp-d-sub--small' : ''}`}>{view.cases.map((c) => `${c.position}. ${c.author}`).join('  ·  ')}</p>}
               <p className="imp-d-sub">{deletionNotice(view.expires_at)}</p>
             </>
           ) : (
@@ -177,6 +179,29 @@ function Stage({ view, offset, images }: { view: ImproView; offset: number; imag
       );
     }
   }
+}
+
+/** Formats longs (> 16 cases): jamais 64 miniatures sur l'écran partagé. Compteur, barre et dernières cases survivantes, lisibles en 16:9. */
+function DisplayLong({ view, images, foot = false, final = false }: { view: ImproView; images: Imgs; foot?: boolean; final?: boolean }) {
+  const sorted = [...view.cases].sort((a, b) => a.position - b.position);
+  const tail = sorted.slice(-(final ? 2 * TAIL : TAIL));
+  const current = final ? view.total_cases : Math.min(Math.max(view.position, 1), view.total_cases);
+  return (
+    <div className={`imp-dlong ${foot ? 'imp-dlong--foot' : ''} ${final ? 'imp-dlong--final' : ''}`} data-testid="long-progress">
+      <p className="imp-dlong__count">{final ? `${view.total_cases} cases` : `Case ${current}/${view.total_cases}`}</p>
+      <div className="imp-dlong__bar" role="progressbar" aria-label="Progression de la BD" aria-valuemin={0} aria-valuemax={view.total_cases} aria-valuenow={sorted.length}>
+        <span style={{ width: `${progressPercent(sorted.length, view.total_cases)}%` }} />
+      </div>
+      <ol className="imp-dlong__tail" aria-label="Dernières cases survivantes">
+        {tail.map((c) => (
+          <li key={c.position}>
+            <CaseImage path={c.image_path} images={images} alt={`Case ${c.position}, par ${c.author}`} className="imp-thumb" />
+            <span className="imp-dlong__no">{c.position}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
 }
 
 /** Grille de propositions dimensionnée pour tenir dans la zone (de 2 à 16 cartes), la légende s'adaptant à la taille des cartes. */

@@ -124,7 +124,7 @@ await check('configuration invalide refusée', async () => {
   const bad = [['async', 'invite', null, 1, null, null, null, true, false], ['async', 'invite', null, 4, 1, null, null, true, false],
     ['async', 'invite', null, 4, 11, null, null, true, false], ['async', 'invite', null, 4, 4, 5 * 3600, null, true, false],
     ['live', 'open', null, 4, null, null, null, true, false], ['live', 'invite', null, 4, null, 10, null, true, false],
-    ['live', 'invite', null, 17, null, null, null, true, false], ['solo', 'invite', null, 4, null, null, null, true, false]];
+    ['live', 'invite', null, 65, null, null, null, true, false], ['solo', 'invite', null, 4, null, null, null, true, false]];
   for (const a of bad) {
     try { await rpc('alice', 'impro_create_game', a); } catch (e) { if (/INVALID_/.test(e.message)) continue; throw e; }
     throw new Error(`accepté: ${JSON.stringify(a)}`);
@@ -953,7 +953,7 @@ await check('recrutement: seules les demandes identiques (cases, joueurs, délai
   if (ids.size !== 4 || ids.has(priv.id) || (await openGames()).length !== 4) throw new Error('configurations mélangées');
   const same = await mm('eve', 8, 4, 24);
   if (same.outcome !== 'joined' || same.game.total_cases !== 8) throw new Error('demande identique non réunie');
-  for (const bad of [[1, 4, 24], [4, 1, 24], [4, 11, 24], [4, 4, 5], [17, 4, 24]]) await expectErr('INVALID_CONFIG', () => mm('zoe', ...bad));
+  for (const bad of [[1, 4, 24], [4, 1, 24], [4, 11, 24], [4, 4, 5], [65, 4, 24]]) await expectErr('INVALID_CONFIG', () => mm('zoe', ...bad));
 });
 await check('recrutement: annulation tant que la partie est vide, quitter rend la place; recruiting ne peut plus être activé', async () => {
   await fresh();
@@ -1384,6 +1384,91 @@ await check('présentation des règles: annuler la partie reste possible pendant
   await rpc('alice', 'impro_cancel', [g.id]);
   const v = await view('alice', g.id);
   if (v.status !== 'abandoned' || v.rules_card !== null) throw new Error(`${v.status} ${v.rules_card}`);
+});
+await check('vue d\'une partie: les résultats des autres parties ne dupliquent ni ne révèlent rien (même position dans deux parties)', async () => {
+  const a = await lobby('live', 'alice', ['bob'], { total: 4 });
+  await rpc('alice', 'impro_host_step', [a.id, 'lobby']);
+  await submit('alice', a, 1); await submit('bob', a, 1);
+  await rpc('alice', 'impro_host_step', [a.id, 'drawing']);
+  await toss(a);
+  const b = await lobby('live', 'chloe', ['dan'], { total: 4 });
+  await rpc('chloe', 'impro_host_step', [b.id, 'lobby']);
+  await submit('chloe', b, 1); await submit('dan', b, 1);
+  await rpc('chloe', 'impro_host_step', [b.id, 'drawing']);
+  const v = await rpc('dan', 'impro_get_game', [b.id]);
+  if (v.proposals.length !== 2 || v.proposals.some((p) => p.author !== null || p.selected !== null)) throw new Error(JSON.stringify(v.proposals.map((p) => [p.label, p.author, p.selected])));
+});
+// ───────────── Formats 32 et 64 cases (migration 0010) ─────────────
+await check('formats longs: 32 et 64 cases acceptés en Live et en Multi asynchrone, 65 refusé; options et bornes de impro_rules', async () => {
+  const r = await rpc('alice', 'impro_rules');
+  if (r.total_cases.options.join() !== '4,8,16,32,64' || r.total_cases.default !== 4 || r.total_cases.max !== 64 || r.total_cases.min !== 2) throw new Error(JSON.stringify(r.total_cases));
+  if (r.players.live_default !== 4 || r.live.draw_seconds !== 180 || r.live.vote_seconds !== 60 || r.players.async_default !== 3) throw new Error('paramètres par défaut modifiés');
+  for (const n of [32, 64]) {
+    const l = await create('alice', 'live', { total: n });
+    const a = await create('bob', 'async', { total: n });
+    if ((await view('alice', l.id)).total_cases !== n || (await view('bob', a.id)).total_cases !== n) throw new Error(`${n} cases non conservées`);
+  }
+  await expectErr('INVALID_CONFIG', () => create('alice', 'live', { total: 65 }));
+  const g = await create('alice', 'live', { total: 8 });
+  await rpc('alice', 'impro_update_config', [g.id, null, 64, null, null, null, null, null]);
+  if ((await view('alice', g.id)).total_cases !== 64) throw new Error('modification de la régie vers 64 cases');
+  await expectErr('INVALID_CONFIG', () => rpc('alice', 'impro_update_config', [g.id, null, 65, null, null, null, null, null]));
+});
+await check('parcours complet de 64 cases en Live à deux dessinateurs: 64 pile ou face sans vote, position 64 atteinte, BD terminée', async () => {
+  const g = await lobby('live', 'alice', ['bob'], { total: 64 });
+  await rpc('alice', 'impro_host_step', [g.id, 'lobby']);
+  for (let pos = 1; pos <= 64; pos++) {
+    await submit('alice', g, pos); await submit('bob', g, pos);
+    await rpc('alice', 'impro_host_step', [g.id, 'drawing']);
+    await toss(g);
+    const v = await view('bob', g.id);
+    if (v.step !== 'result' || v.cases.length !== pos || v.position !== pos) throw new Error(`case ${pos}: ${v.step} ${v.cases.length}`);
+    await rpc('alice', 'impro_host_step', [g.id, 'result']);
+  }
+  const end = await view('alice', g.id);
+  if (end.status !== 'finished' || end.cases.length !== 64 || end.ended_reason !== 'completed') throw new Error(`${end.status} ${end.cases.length}`);
+  if (end.cases.map((c) => c.position).join() !== Array.from({ length: 64 }, (_, i) => i + 1).join()) throw new Error('ordre des cases');
+  if ((await raw('select count(*)::int n from impro_results where game_id = $1', [g.id]))[0].n !== 64) throw new Error('résultats');
+  const size = JSON.stringify(end).length;
+  console.log(`  taille de la vue finale (2 dessinateurs, 64 cases): ${(size / 1024).toFixed(0)} Ko`);
+  if (size > 110 * 1024) throw new Error(`vue trop lourde: ${(size / 1024).toFixed(0)} Ko`);
+  if (end.proposals.filter((p) => p.selected).length !== 64) throw new Error('cases retenues absentes de la vue');
+});
+await check('parcours complet de 64 cases en Live à quatre dessinateurs avec vote: majorité et départage, BD terminée', async () => {
+  const g = await lobby('live', 'alice', ['bob', 'chloe', 'dan'], { total: 64 });
+  await rpc('alice', 'impro_host_step', [g.id, 'lobby']);
+  const order = ['alice', 'bob', 'chloe', 'dan'];
+  for (let pos = 1; pos <= 64; pos++) {
+    for (const u of order) await submit(u, g, pos);
+    await rpc('alice', 'impro_host_step', [g.id, 'drawing']);
+    await rpc('alice', 'impro_host_step', [g.id, 'reveal']);
+    // Cycle de votes: égalité parfaite (pièce) une case sur deux, majorité nette sinon.
+    for (let i = 0; i < 4; i++) await vote(order[i], g, pos, pos % 2 ? order[(i + 1) % 4] : order[(i + 1) % 4 === i ? 1 : (i === 0 ? 1 : 0)]);
+    await rpc('alice', 'impro_host_step', [g.id, 'voting']);
+    let v = await view('bob', g.id);
+    if (v.step === 'result_hidden') await rpc('alice', 'impro_host_step', [g.id, 'result_hidden']);
+    v = await view('bob', g.id);
+    if (v.step !== 'result' || v.cases.length !== pos) throw new Error(`case ${pos}: ${v.step}`);
+    await rpc('alice', 'impro_host_step', [g.id, 'result']);
+  }
+  const end = await view('alice', g.id);
+  if (end.status !== 'finished' || end.cases.length !== 64) throw new Error(`${end.status} ${end.cases.length}`);
+  const kb = JSON.stringify(end).length / 1024;
+  console.log(`  taille de la vue finale (4 dessinateurs, 64 cases): ${kb.toFixed(0)} Ko`);
+  if (kb > 110) throw new Error(`vue trop lourde: ${kb.toFixed(0)} Ko`);
+  // Formats courts: toutes les propositions révélées restent dans la vue (inchangé).
+  const short = await lobby('live', 'alice', ['bob'], { total: 4 });
+  await rpc('alice', 'impro_host_step', [short.id, 'lobby']);
+  for (let pos = 1; pos <= 2; pos++) { await submit('alice', short, pos); await submit('bob', short, pos); await rpc('alice', 'impro_host_step', [short.id, 'drawing']); await toss(short); await rpc('alice', 'impro_host_step', [short.id, 'result']); }
+  const sv = await view('alice', short.id);
+  if (sv.proposals.length !== 4) throw new Error(`format court: ${sv.proposals.length} propositions (4 attendues), étape ${sv.step}, cases ${sv.total_cases}, position ${sv.position}`);
+});
+await check('Multi asynchrone à 64 cases: création, dessins et fin de première case avec les formats longs', async () => {
+  const g = await lobby('async', 'alice', ['bob', 'chloe'], { total: 64 });
+  await submit('alice', g, 1); await submit('bob', g, 1); await submit('chloe', g, 1);
+  for (const [u, a] of [['alice', 'bob'], ['bob', 'chloe'], ['chloe', 'alice']]) await vote(u, g, 1, a);
+  const v = await view('alice', g.id);
+  if (v.position !== 2 || v.total_cases !== 64 || v.cases.length !== 1) throw new Error(`${v.position} ${v.total_cases}`);
 });
 await check('live: aucun Joker ni choix du résultat pour la régie; le verdict ne se relance pas', async () => {
   const g = await lobby('live', 'alice', ['bob', 'chloe'], { total: 2 });

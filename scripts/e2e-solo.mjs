@@ -46,7 +46,8 @@ const T = { timeout: 30_000 };
 const seen = (page, text) => page.getByText(text, { exact: false }).first().waitFor(T);
 const tap = (page, name, scope) => (scope ?? page).getByRole('button', { name, exact: true }).tap(T);
 const CANVAS = 'canvas[aria-label^="Zone de dessin"]';
-const draw = async (page, seed = 0) => {
+const draw = async (page, rawSeed = 0) => {
+  const seed = rawSeed % 8; // le trait doit rester dans la zone de dessin, même à la 120e case
   const canvas = page.locator(CANVAS);
   await canvas.waitFor(T);
   // Bêta: les Mimo sont masqués dans « Outils » (flag MIMO_ENABLED); les autres outils restent là.
@@ -78,9 +79,10 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
 const supabaseCalls = () => fake.log.filter((l) => /\/(auth|rest|storage)\//.test(l));
 
 /** Une partie complète. `useJoker`: utiliser le Joker au premier verdict où il est proposé. Renvoie le journal des étapes. */
-async function playGame(page, cases, { useJoker = false } = {}) {
+const JOKERS = { 4: 0, 6: 1, 8: 1, 16: 2, 32: 4, 64: 8 };
+async function playGame(page, cases, { useJoker = false, probe } = {}) {
   const trace = [];
-  let jokersLeft = cases === 16 ? 2 : cases >= 6 ? 1 : 0;
+  let jokersLeft = JOKERS[cases];
   await openEditor(page);
   await seen(page, 'Voilà ton thème');
   await validate(page, 'Valider ma case', 0);
@@ -90,6 +92,7 @@ async function playGame(page, cases, { useJoker = false } = {}) {
     const rules = await page.locator('.solo-card__rule').allTextContents();
     if (rules.length !== 2 || rules[0] === rules[1]) throw new Error(`contraintes: ${rules}`);
     trace.push(['rules', rules]);
+    await probe?.(i);
     await tap(page, 'Commencer par Pile');
     await openEditor(page);
   await seen(page, 'proposition A');
@@ -107,7 +110,7 @@ async function playGame(page, cases, { useJoker = false } = {}) {
     const winner = await page.locator('.solo-versus').getAttribute('data-winner');
     if (await page.getByRole('button', { name: 'Lancer la pièce' }).count()) throw new Error('la pièce peut être relancée');
     if (useJoker && (await page.getByRole('button', { name: 'Utiliser un Joker', exact: true }).count()) && (await page.getByRole('button', { name: 'Utiliser un Joker', exact: true }).isEnabled())) {
-      if (jokersLeft === (cases === 16 ? 2 : 1)) await seen(page, 'Un Joker inverse ce verdict');
+      if (jokersLeft === JOKERS[cases]) await seen(page, 'Un Joker inverse ce verdict');
       await tap(page, 'Utiliser un Joker');
       await page.locator(`.solo-versus[data-winner="${winner === 'pile' ? 'face' : 'pile'}"][data-joker-used="oui"]`).waitFor(T);
       const again = page.getByRole('button', { name: 'Utiliser un Joker' });
@@ -139,19 +142,37 @@ const storages = (page) => page.evaluate(async () => {
 });
 const ALLOWED_LOCAL = new Set(['cl.editorPrefs.v1', 'cl.mimoHint.v1']);
 
-await step('accueil: trois modes (Solo, Multi asynchrone, Discord / Live), plus aucune mention « asynchrone » seule', async () => {
+await step('accueil: deux modes publics (Solo, Multi), plus de Multi asynchrone ni de « Discord / Live »', async () => {
   const { page } = await newPage();
   await page.goto(`${BASE}#/`);
-  for (const name of ['Jouer en Solo', 'Jouer en Multi asynchrone', 'Ouvrir une salle live']) await page.getByRole('button', { name, exact: true }).waitFor(T);
-  for (const text of ['CASES IMPRO', 'Dessine. Improvise. Recommence.', 'Toi contre la pièce.', 'Ensemble, chacun à son rythme.', 'Discord / Live']) await seen(page, text);
+  for (const name of ['Jouer en Solo', 'Ouvrir une salle Multi']) await page.getByRole('button', { name, exact: true }).waitFor(T);
+  for (const text of ['CASES IMPRO', 'Dessine. Improvise. Recommence.', 'Toi contre la pièce.', 'Ensemble, case après case.']) await seen(page, text);
+  for (const name of ['Jouer en Multi asynchrone', 'Partie privée entre amis', 'Options avancées']) if (await page.getByRole('button', { name, exact: true }).count()) throw new Error(`« ${name} » visible alors que le Multi asynchrone est masqué`);
   const body = await page.locator('body').innerText();
-  if (/asynchrone/i.test(body.replace(/Multi asynchrone/g, ''))) throw new Error('« asynchrone » sans « Multi »');
+  if (/asynchrone|discord|live/i.test(body.replace(/salle live/g, ''))) throw new Error(`mention résiduelle: ${body.match(/asynchrone|discord|live/i)}`);
   await shot(page, '01-accueil');
   // Les formats se choisissent derrière un bouton discret, jamais devant.
   if (await page.getByLabel('Format de la BD').count()) throw new Error('format visible par défaut');
   await tap(page, 'Options avancées du Solo');
   const options = await page.getByLabel('Format de la BD').locator('option').allTextContents();
-  if (options.length !== 4 || !options[0].startsWith('4 cases · 6 dessins · 2 pile ou face') || !options[3].includes('2 Jokers')) throw new Error(options.join(' | '));
+  if (options.length !== 6 || !options[0].startsWith('4 cases · 6 dessins · 2 pile ou face') || !options[3].includes('2 Jokers') || options[4] !== '32 cases · 62 dessins · 30 pile ou face · 4 Jokers' || options[5] !== '64 cases · 126 dessins · 62 pile ou face · 8 Jokers') throw new Error(options.join(' | '));
+  // Durée estimée: exacte pour chaque format, jamais de chronomètre; « Format longue durée » et rappel de non-sauvegarde pour 32 et 64.
+  for (const n of [4, 6, 8, 16, 32, 64]) {
+    await page.getByLabel('Format de la BD').selectOption(String(n));
+    const low = (2 * n - 2) * 120 + (n - 2) * 30; const high = (2 * n - 2) * 180 + (n - 2) * 30;
+    const fmt = (sec) => { const m = Math.round(sec / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${String(m % 60).padStart(2, '0')}` : ''}`; };
+    const want = Math.round(high / 60) < 60 ? `${Math.round(low / 60)} à ${Math.round(high / 60)} min` : `${fmt(low)} à ${fmt(high)}`;
+    const got = (await page.getByTestId('duration-range').innerText()).trim();
+    if (got !== want) throw new Error(`${n} cases: « ${got} » au lieu de « ${want} »`);
+    const facts = await page.getByTestId('solo-facts').innerText();
+    if (!facts.includes(`${n} cases`) || !facts.includes(`${2 * n - 2} dessins`) || !facts.includes(`${n - 2} pile ou face`)) throw new Error(`${n}: ${facts}`);
+    const est = await page.getByTestId('duration-estimate').innerText();
+    if (/estimation/i.test(est) === false) throw new Error('hypothèses absentes');
+    if ((n >= 32) !== /Format longue durée/.test(est)) throw new Error(`${n}: badge « longue durée »`);
+    if ((n >= 32) !== (await page.getByTestId('solo-unsaved').count() === 1)) throw new Error(`${n}: rappel de non-sauvegarde`);
+    if (n === 64) await shot(page, '02b-options-solo-64');
+  }
+  await page.getByLabel('Format de la BD').selectOption('4');
   await shot(page, '02-options-solo');
   // Depuis l'accueil, le bouton lance directement une partie à 4 cases.
   await tap(page, 'Masquer les options avancées du Solo');
@@ -213,7 +234,9 @@ const saveSheetImages = async (page, total) => {
   page.off('download', count);
   const names = [];
   for (let k = 1; k <= total; k++) {
-    const [dl] = await Promise.all([page.waitForEvent('download', T), tap(page, `Enregistrer l’image ${k} sur ${total}`)]);
+    // Chromium (automatisé) abandonne parfois le 11e téléchargement d'une même page, même sur une page de test minimale: un seul nouvel essai.
+    const grab = () => Promise.all([page.waitForEvent('download', { timeout: 6000 }), tap(page, `Enregistrer l’image ${k} sur ${total}`)]);
+    const [dl] = await grab().catch(() => grab());
     const pad = (n) => String(n).padStart(2, '0');
     if (!new RegExp(`^[a-z0-9-]+-${pad(k)}-sur-${pad(total)}\\.png$`).test(dl.suggestedFilename())) throw new Error(dl.suggestedFilename());
     const path = `${SHOTS}/${dl.suggestedFilename()}`;
@@ -541,7 +564,7 @@ await step('aucune régression d\'accès: l\'accueil et Mes parties parlent touj
   const { page } = await newPage();
   fake.log.length = 0;
   await page.goto(`${BASE}#/`);
-  await page.getByRole('button', { name: 'Jouer en Multi asynchrone', exact: true }).waitFor(T);
+  await page.getByRole('button', { name: 'Ouvrir une salle Multi', exact: true }).waitFor(T);
   await page.waitForTimeout(1500);
   if (!supabaseCalls().length) throw new Error('l\'accueil n\'a contacté aucun serveur (comparaison impossible)');
   fake.log.length = 0;
@@ -552,6 +575,124 @@ await step('aucune régression d\'accès: l\'accueil et Mes parties parlent touj
   await page.waitForTimeout(1500);
   if (supabaseCalls().length) throw new Error(`requêtes pendant le Solo lancé depuis l'accueil: ${supabaseCalls().join(', ')}`);
 });
+
+// ───────────── Formats longs (32 et 64 cases) ─────────────
+const instrument = (page) => page.addInitScript(() => {
+  const make = URL.createObjectURL.bind(URL);
+  const drop = URL.revokeObjectURL.bind(URL);
+  window.__urls = { created: 0, revoked: 0, live: new Set(), maxLive: 0, maxImgs: 0 };
+  URL.createObjectURL = (b) => { const u = make(b); window.__urls.created++; window.__urls.live.add(u); window.__urls.maxLive = Math.max(window.__urls.maxLive, window.__urls.live.size); return u; };
+  URL.revokeObjectURL = (u) => { window.__urls.revoked++; window.__urls.live.delete(u); return drop(u); };
+  setInterval(() => { window.__urls.maxImgs = Math.max(window.__urls.maxImgs, document.images.length); }, 150);
+});
+const urlStats = (page) => page.evaluate(() => ({ created: window.__urls.created, revoked: window.__urls.revoked, live: window.__urls.live.size, maxLive: window.__urls.maxLive, maxImgs: window.__urls.maxImgs, imgs: document.images.length, heap: performance.memory?.usedJSHeapSize ?? null }));
+const longProbe = (page, cases) => async (i) => {
+  const survivors = i + 1;
+  const lp = page.getByTestId('long-progress');
+  await lp.first().waitFor(T);
+  if (await page.locator('.solo-board__slots').count()) throw new Error('mosaïque de miniatures sur un format long');
+  const text = await lp.first().innerText();
+  if (!text.includes(`Case ${i + 2}/${cases}`)) throw new Error(`compteur: ${text.slice(0, 40)}`);
+  if ((await page.getByRole('progressbar').first().getAttribute('aria-valuenow')) !== String(survivors)) throw new Error('barre de progression');
+  if ((await page.locator('.lf__thumb').count()) !== Math.min(4, survivors)) throw new Error('dernières cases');
+};
+
+await step('Solo 32 cases: progression compacte dès la première case survivante (jamais 32 miniatures), accès à la planche par groupes', async () => {
+  const { page } = await newPage();
+  await instrument(page);
+  await page.goto(`${BASE}#/solo/32`);
+  await openEditor(page);
+  await seen(page, 'Voilà ton thème');
+  await seen(page, 'Case 1/32 · dessin 1/62');
+  await validate(page, 'Valider ma case', 0);
+  await page.locator('.solo-card__rule').nth(1).waitFor(T);
+  await longProbe(page, 32)(0);
+  await tap(page, 'Commencer par Pile');
+  await openEditor(page);
+  await seen(page, 'Case 2/32 · dessin 2/62');
+  await validate(page, 'Valider Pile', 1);
+  await openEditor(page);
+  await validate(page, 'Valider Face', 2);
+  await tap(page, 'Lancer la pièce');
+  await page.locator('.solo-versus[data-winner]').waitFor(T);
+  await tap(page, 'Accepter le verdict');
+  await page.locator('.solo-card__rule').nth(1).waitFor(T);
+  await longProbe(page, 32)(1);
+  // Planche complète: pages de 16, une seule page montée à la fois.
+  await tap(page, 'La BD jusqu’ici (2 cases)');
+  await page.getByTestId('page-label').first().waitFor(T);
+  if (!(await page.getByTestId('page-label').first().innerText()).startsWith('Cases 1 à 16 · 1/2')) throw new Error('page');
+  if ((await page.locator('.solo-pages .imp-strip__slot').count()) !== 16) throw new Error('16 emplacements par page');
+  await tap(page, 'Cases suivantes');
+  if (!(await page.getByTestId('page-label').first().innerText()).startsWith('Cases 17 à 32 · 2/2')) throw new Error('page 2');
+  await shot(page, '17-solo-32-planche-pages');
+  const st = await urlStats(page);
+  if (st.live > 4 + 2) throw new Error(`URL d'objets vivantes: ${st.live}`);
+});
+
+await step('formats longs 32 et 64: options, estimation, briefing, progression et planche sans débordement sur téléphone, tablette et ordinateur', async () => {
+  const DESKTOP = { viewport: { width: 1280, height: 800 } };
+  for (const [vp, opts] of [['telephone', PHONE], ['tablette', TABLET], ['ordinateur', DESKTOP]]) {
+    const { page } = await newPage(opts);
+    const hit = (name) => (opts.hasTouch ? tap(page, name) : page.getByRole('button', { name, exact: true }).click(T));
+    await page.goto(`${BASE}#/`);
+    await hit('Options avancées du Solo');
+    await page.getByLabel('Format de la BD').selectOption('64');
+    await page.getByTestId('solo-unsaved').waitFor(T);
+    if ((await overflow(page)) > 0) throw new Error(`${vp}: débordement des options`);
+    await shot(page, `19-longs-${vp}-options-64`);
+    await page.goto(`${BASE}#/solo/32`);
+    await openEditor(page);
+    await draw(page, 0);
+    await hit('Valider ma case');
+    await tap(page, 'Valider', page.getByRole('dialog')).catch(() => page.getByRole('dialog').getByRole('button', { name: 'Valider', exact: true }).click(T));
+    await page.locator(CANVAS).waitFor({ state: 'detached', timeout: 30_000 });
+    await page.getByTestId('long-progress').first().waitFor(T);
+    if ((await overflow(page)) > 0) throw new Error(`${vp}: débordement de la progression`);
+    await shot(page, `19-longs-${vp}-progression-32`);
+    await hit('La BD jusqu’ici (1 case)');
+    await page.getByTestId('page-label').first().waitFor(T);
+    if ((await overflow(page)) > 0) throw new Error(`${vp}: débordement de la planche`);
+    await shot(page, `19-longs-${vp}-planche-32`);
+  }
+});
+
+// Parcours complet 32 / 64 cases (long: SOLO_LONG=32,64). Mesure images montées, URL d'objets et mémoire; exporte 8 ou 16 images.
+for (const n of (process.env.SOLO_LONG ?? '').split(',').filter(Boolean).map(Number)) {
+  await step(`Solo ${n} cases: parcours complet (${2 * n - 2} dessins), progression compacte, URL d'objets libérées, planche paginée, export en ${n / 4} images`, async () => {
+    const { page } = await newPage();
+    await instrument(page);
+    await page.goto(`${BASE}#/solo/${n}`);
+    const before = await urlStats(page);
+    const t0 = Date.now();
+    await playGame(page, n, { useJoker: true, probe: async (i) => { if (i % 6 === 0 || i === n - 3) await longProbe(page, n)(i); if (i % 12 === 0) { const st = await urlStats(page); if (st.live > i + 1 + 3) throw new Error(`fuite d'URL à la case ${i + 2}: ${st.live}`); } } });
+    const minutes = ((Date.now() - t0) / 60000).toFixed(1);
+    const mid = await urlStats(page);
+    if ((await page.getByTestId('final-count').innerText()) !== `${n} cases`) throw new Error('nombre de cases final');
+    // Planche finale: pages de 16, jamais n images montées.
+    await page.getByTestId('page-label').first().waitFor(T);
+    if ((await page.locator('.solo-sheet__cell').count()) !== 16) throw new Error(`${await page.locator('.solo-sheet__cell').count()} cases montées sur la planche (16 attendues)`);
+    await shot(page, `18-solo-${n}-final`);
+    const t1 = Date.now();
+    const names = await saveSheetImages(page, n / 4);
+    const exportMs = Date.now() - t1;
+    const end = await urlStats(page);
+    console.log(`  Solo ${n}: partie ${minutes} min, ${mid.maxImgs} <img> au plus, ${mid.maxLive} URL d'objets vivantes au plus (${mid.created} créées, ${mid.revoked} libérées en cours de partie), export ${n / 4} images en ${(exportMs / 1000).toFixed(1)} s, tas JS ${mid.heap ? `${(before.heap / 1e6).toFixed(0)} → ${(end.heap / 1e6).toFixed(0)} Mo` : 'n/d'}`);
+    if (mid.created - mid.revoked > n + 3) throw new Error(`${mid.created - mid.revoked} URL d'objets non libérées avant la fin`);
+    if (mid.maxLive > n + 4) throw new Error(`pic d'URL d'objets: ${mid.maxLive}`);
+    if (mid.maxImgs > 40) throw new Error(`${mid.maxImgs} <img> montées en même temps`);
+    if (names.length !== n / 4) throw new Error('nombre d\'images exportées');
+    // Quitter libère tout.
+    await tap(page, 'Retour à l’accueil').catch(() => undefined);
+    await page.getByRole('button', { name: 'Quitter quand même' }).tap({ timeout: 3000 }).catch(() => undefined);
+    await page.getByRole('button', { name: 'Jouer en Solo', exact: true }).waitFor(T);
+    // Les URL des téléchargements sont libérées 10 s après chaque enregistrement (exports.download).
+    await page.waitForFunction(() => window.__urls.live.size === 0, null, { timeout: 20_000 }).catch(() => undefined);
+    const left = await urlStats(page);
+    if (left.live !== 0) throw new Error(`${left.live} URL d'objets après avoir quitté`);
+    if (supabaseCalls().length) throw new Error('requêtes Supabase pendant le Solo long');
+  });
+}
 
 if (process.env.OFFLINE !== '0') {
   const dist = '/tmp/dist-solo';

@@ -1,5 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { ToyButton, ToyDialog } from '../../ui';
+import { LongProgress } from '../../ui/LongProgress';
+import { TAIL, isCompact } from '../long';
+import { CasesPager } from '../parts';
 import { CaseImage, type ImgStatus, type SignedImages } from '../images';
 import type { ImproCase } from '../types';
 import './async.css';
@@ -40,6 +43,21 @@ export function AsyncBoard({ cases, total, current, images, label = true, highli
   cases: readonly ImproCase[]; total: number; current: number | null; images: SignedImages; label?: boolean; /** Cases désignées depuis la dernière visite. */ highlight?: readonly number[];
 }) {
   const [zoom, setZoom] = useState<ImproCase | null>(null);
+  const [all, setAll] = useState(false);
+  if (isCompact(total)) {
+    // Formats longs: compteur, barre, dernières cases et accès à la planche complète par groupes de 16.
+    const sorted = [...cases].sort((a, b) => a.position - b.position);
+    const tail = sorted.slice(-TAIL).map((c) => ({ index: c.position - 1, node: <ZoomableImage path={c.image_path} images={images} alt="" label={`Voir la case ${c.position}, par ${c.author}`} onOpen={() => setZoom(c)} /> }));
+    return (
+      <div className="as-board as-board--long">
+        <LongProgress total={total} current={Math.min(current ?? total, total)} done={sorted.length} tail={tail} onOpen={() => setAll(true)} />
+        <ImageZoom open={!!zoom} title={zoom ? `Case ${zoom.position} sur ${total}` : ''} path={zoom?.image_path ?? null} images={images} alt={zoom ? `Case ${zoom.position}` : ''} caption={zoom ? `Dessinée par ${zoom.author}` : undefined} onClose={() => setZoom(null)} />
+        <ToyDialog open={all} title="La BD jusqu’ici" onClose={() => setAll(false)} actions={<ToyButton variant="primary" onClick={() => setAll(false)}>Fermer</ToyButton>}>
+          {all && <CasesPager cases={sorted} total={total} start={current ?? sorted.length} />}
+        </ToyDialog>
+      </div>
+    );
+  }
   return (
     <div className="as-board">
       {label && current !== null && <p className="as-board__label">Case {Math.min(current, total)} sur {total}</p>}

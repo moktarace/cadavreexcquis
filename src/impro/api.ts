@@ -21,7 +21,7 @@ export const MESSAGES: Record<string, string> = {
   STALE_STEP: 'La partie a déjà changé d’étape: elle a été actualisée.',
   STALE_POSITION: 'Cette case n’est plus d’actualité: la partie a été actualisée.',
   PHASE_CLOSED: 'Le temps est écoulé pour cette étape.',
-  NOT_LIVE: 'Seules les parties en direct ont une régie.',
+  NOT_LIVE: 'Seules les parties Multi ont une régie.',
   RULES_OPEN: 'La présentation des règles est en cours : termine-la ou quitte-la avant de lancer la partie.',
   ALREADY_SUBMITTED: 'Tu as déjà envoyé ton dessin pour cette case.',
   INVALID_SUBMISSION: 'Cet envoi ne t’appartient pas.',

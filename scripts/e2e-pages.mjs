@@ -24,7 +24,7 @@ const check = (ok, text) => out.push(`${ok ? 'PASS' : 'FAIL'} ${text}`);
 const T = { timeout: 15000 };
 
 await p.goto(`${BASE}#/`);
-await p.getByRole('button', { name: 'Jouer en Multi asynchrone' }).waitFor(T);
+await p.getByRole('button', { name: 'Ouvrir une salle Multi' }).waitFor(T);
 check(true, 'accueil Cases Impro sous /caseludiaue/ (build de production)');
 check((await p.title()) === 'Cases Impro', `titre de la page: ${await p.title()}`);
 
@@ -56,7 +56,7 @@ await p.goto(`${BASE}#/play`);
 await p.getByText('ancienne version', { exact: false }).first().waitFor(T);
 check(true, 'ancien lien du jeu classique: écran explicite');
 await p.goto(`${BASE}#/`);
-await p.getByRole('button', { name: 'Ouvrir une salle live' }).waitFor(T);
+await p.getByRole('button', { name: 'Ouvrir une salle Multi' }).waitFor(T);
 check(errors.length === 0, errors.length ? `erreurs: ${errors.slice(0, 3).join(' | ')}` : 'aucune erreur de page ni réponse 4xx/5xx hors faux serveur');
 console.log(out.join('\n'));
 await b.close(); prev.kill(); await fake.close();

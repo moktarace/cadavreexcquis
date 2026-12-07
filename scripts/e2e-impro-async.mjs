@@ -17,7 +17,7 @@ mkdirSync(SHOTS, { recursive: true });
 const fake = await startFakeSupabase(54322);
 const vite = spawn('npx', ['vite', '--port', String(PORT), '--strictPort', '--host', 'localhost'], {
   cwd: ROOT,
-  env: { ...process.env, VITE_SUPABASE_URL: 'http://localhost:54322', VITE_SUPABASE_PUBLISHABLE_KEY: 'fake-anon-key' },
+  env: { ...process.env, VITE_ASYNC_ENABLED: 'true', VITE_SUPABASE_URL: 'http://localhost:54322', VITE_SUPABASE_PUBLISHABLE_KEY: 'fake-anon-key' },
   stdio: 'ignore',
 });
 for (let i = 0; i < 60; i++) {

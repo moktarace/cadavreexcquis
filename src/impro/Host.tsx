@@ -7,7 +7,7 @@ import { RULES_CARD_COUNT, openCard, rulesConfig } from './rules/cards';
 import { RulesDeck } from './rules/RulesDeck';
 import { ConfigForm, defaultLiveConfig, errorText, toPatch, type LiveConfig } from './forms';
 import { ExportPanel } from './ExportPanel';
-import { CopyButton, PlayerChips, ProposalCard, QrCode, Strip, Timer, basePath, useImproImages } from './parts';
+import { CopyButton, PlayerChips, ProposalCard, QrCode, Strip, Timer, basePath, useImproImages, viewImagePaths } from './parts';
 import { COIN_TEXTS, STEP_TITLES, backendLacksCoin, coinReason, deletionNotice, hostNext, improLink, phaseSummary } from './steps';
 import type { ImproResult, ImproRules } from './types';
 import { useImproGame } from './useGame';
@@ -17,7 +17,7 @@ const codeOf = (e: unknown) => (e as { code?: string }).code;
 /** Régie de l'animateur: pilote chaque étape, le chronomètre et l'écran de diffusion. Aucune règle ici: tout est décidé par le serveur. */
 export function HostScreen({ id }: { id: string }) {
   const { view, error, offset, refresh, apply } = useImproGame(id);
-  const images = useImproImages(view ? [...new Set([...view.proposals.map((p) => p.image_path), ...view.cases.map((c) => c.image_path)])] : []);
+  const images = useImproImages(view ? viewImagePaths(view) : []);
   const [rules, setRules] = useState<ImproRules | null>(null);
   const [draft, setDraft] = useState<LiveConfig | null>(null);
   const [busy, setBusy] = useState(false);
@@ -167,7 +167,7 @@ export function HostScreen({ id }: { id: string }) {
       )}
       {displayUrl && (
         <ToyCard tone="lavender" title="Écran de diffusion" icon="eye">
-          <p className="plain-text">Ouvre l’écran dans un nouvel onglet et partage <strong>uniquement cette fenêtre</strong> sur Discord. Il ne contient aucune commande ni aucun dessin non révélé.</p>
+          <p className="plain-text">Ouvre l’écran dans un nouvel onglet et partage <strong>uniquement cette fenêtre</strong> (partage d’écran, visioconférence ou vidéoprojecteur). Il ne contient aucune commande ni aucun dessin non révélé.</p>
           <div className="row-buttons">
             <ToyButton variant="primary" icon="eye" onClick={() => window.open(displayUrl, '_blank', 'noopener')}>Ouvrir l’écran de diffusion</ToyButton>
             <CopyButton text={displayUrl}>Copier le lien de l’écran</CopyButton>
@@ -179,7 +179,7 @@ export function HostScreen({ id }: { id: string }) {
         <>
       {displayUrl && (
         <ToyCard tone="lavender" title="Écran de diffusion" icon="eye">
-          <p className="plain-text">Ouvre l’écran dans un nouvel onglet et partage <strong>uniquement cette fenêtre</strong> sur Discord. Il ne contient aucune commande ni aucun dessin non révélé.</p>
+          <p className="plain-text">Ouvre l’écran dans un nouvel onglet et partage <strong>uniquement cette fenêtre</strong> (partage d’écran, visioconférence ou vidéoprojecteur). Il ne contient aucune commande ni aucun dessin non révélé.</p>
           <div className="row-buttons">
             <ToyButton variant="primary" icon="eye" onClick={() => window.open(displayUrl, '_blank', 'noopener')}>Ouvrir l’écran de diffusion</ToyButton>
             <CopyButton text={displayUrl}>Copier le lien de l’écran</CopyButton>

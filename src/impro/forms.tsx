@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { ensureSession, getNickname, setNickname } from '../backend/api';
 import { ToyButton, ToyCard, ToyToggle } from '../ui';
+import { DurationEstimate } from '../ui/DurationEstimate';
+import { multiEstimate, MULTI_ESTIMATE } from './estimate';
+import { isLongFormat } from './long';
 import type { ConfigPatch, ImproRules } from './types';
 
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Erreur inconnue.');
@@ -76,8 +79,19 @@ export function ConfigForm({ rules, value, onChange, disabled }: { rules: ImproR
       </div>
       <ToyToggle checked={value.hostPlays} disabled={disabled} onChange={(v) => set('hostPlays', v)} hint="Sans voix en plus des autres.">Je dessine aussi</ToyToggle>
       <ToyToggle checked={value.themeSecret} disabled={disabled} onChange={(v) => set('themeSecret', v)} hint="Les joueurs le découvrent au lancement.">Garder le thème secret jusqu’au départ</ToyToggle>
+      <MultiEstimate value={value} />
     </div>
   );
+}
+
+/** Durée estimée d'une partie Multi d'après les réglages affichés (création de la salle et lobby de la régie). */
+export function MultiEstimate({ value }: { value: Pick<LiveConfig, 'totalCases' | 'maxPlayers' | 'drawSeconds' | 'voteSeconds'> }) {
+  const e = multiEstimate(value);
+  const talk = `${MULTI_ESTIMATE.talkLowSeconds / 60} à ${MULTI_ESTIMATE.talkHighSeconds / 60} min`;
+  const note = e.withVote
+    ? `Par case : dessin (${fmtSeconds(value.drawSeconds)}) + vote (${fmtSeconds(value.voteSeconds)}) + ${talk} d’échanges. Suppose assez de propositions pour voter à chaque case. Hors pauses, attente et présentation des règles ; la durée réelle peut varier.`
+    : `Par case : dessin (${fmtSeconds(value.drawSeconds)}) + ${talk} d’échanges, sans vote (la pièce décide). Hors pauses, attente et présentation des règles ; la durée réelle peut varier.`;
+  return <DurationEstimate lowSeconds={e.lowSeconds} highSeconds={e.highSeconds} long={isLongFormat(value.totalCases)} note={note} />;
 }
 
 export const toPatch = (c: LiveConfig): ConfigPatch => ({ theme: c.theme.trim() || null, totalCases: c.totalCases, maxPlayers: c.maxPlayers, drawSeconds: c.drawSeconds, voteSeconds: c.voteSeconds, hostPlays: c.hostPlays, themeSecret: c.themeSecret });

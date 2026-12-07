@@ -78,7 +78,7 @@ let hostPlay, gameId, invite, displayToken;
 await step('mise en place: salle live à deux cases, deux joueurs, l\'animateur joue aussi, écran de diffusion', async () => {
   await host.page.goto(`${BASE}#/`);
   await setNickname(host.page, 'Anim', true);
-  await click(host.page, 'Ouvrir une salle live');
+  await click(host.page, 'Ouvrir une salle Multi');
   await click(host.page, 'Créer la salle');
   await host.page.waitForURL(/#\/host\//, T);
   const [g] = await q('select id, invite_token, display_token, max_players, min_players, total_cases from impro_games order by created_at desc limit 1');

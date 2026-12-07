@@ -80,7 +80,7 @@ let hostPlay, popup, gameId, invite, displayToken;
 await step('animateur: pseudonyme puis création d\'une salle live (2 cases)', async () => {
   await host.page.goto(`${BASE}#/`);
   await setNickname(host.page, 'Anim', true);
-  await click(host.page, 'Ouvrir une salle live');
+  await click(host.page, 'Ouvrir une salle Multi');
   await host.page.getByPlaceholder('Laisse vide').fill('Pirates en pyjama');
   await shot(host.page, '01-creation');
   await click(host.page, 'Créer la salle');

@@ -25,7 +25,11 @@ export async function fetchAll(paths: readonly string[]): Promise<Map<string, Bl
 export async function composeSheet(view: ImproView): Promise<SheetFile[]> {
   const files = await fetchAll(view.cases.map((c) => c.image_path));
   const images = await Promise.all(view.cases.map((c) => createImageBitmap(files.get(c.image_path)!)));
-  return sheetFiles(images, view.theme ?? 'Cases Impro', view.cases.map((c) => c.author));
+  try {
+    return await sheetFiles(images, view.theme ?? 'Cases Impro', view.cases.map((c) => c.author));
+  } finally {
+    for (const i of images) i.close();
+  }
 }
 
 /**

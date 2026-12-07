@@ -15,6 +15,8 @@ export const SOLO_FORMATS: readonly SoloFormat[] = [
   { cases: 6, drawings: 10, flips: 4, jokers: 1 },
   { cases: 8, drawings: 14, flips: 6, jokers: 1 },
   { cases: 16, drawings: 30, flips: 14, jokers: 2 },
+  { cases: 32, drawings: 62, flips: 30, jokers: 4 },
+  { cases: 64, drawings: 126, flips: 62, jokers: 8 },
 ];
 
 export const DEFAULT_SOLO_CASES = 4;

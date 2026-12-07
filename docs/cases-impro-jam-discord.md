@@ -12,7 +12,7 @@ Cases Impro n'a besoin ni de bot ni de compte Discord: Discord sert seulement à
 ## Créer la salle
 
 1. Ouvre Cases Impro (écran « Jouer ») dans **le navigateur que tu utiliseras pour animer** (la régie ne marche que dans le navigateur qui a créé la salle).
-2. Carte « Discord / Live » → « Ouvrir une salle live » puis « Créer la salle »: thème (ou laisse vide pour un thème au hasard), nombre de cases, durées, « Je dessine aussi » (tu n'auras pas de voix en plus), thème secret si tu veux la surprise au lancement. Ces réglages restent modifiables tant que la partie n'est pas lancée.
+2. Carte « Multi » → « Ouvrir une salle Multi » puis « Créer la salle »: thème (ou laisse vide pour un thème au hasard), nombre de cases, durées, « Je dessine aussi » (tu n'auras pas de voix en plus), thème secret si tu veux la surprise au lancement. Ces réglages restent modifiables tant que la partie n'est pas lancée.
 3. Tu arrives dans la **régie**.
 
 ## Inviter

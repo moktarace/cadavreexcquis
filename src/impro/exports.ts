@@ -199,6 +199,8 @@ function drawCase(ctx: CanvasRenderingContext2D, img: SheetImage, x: number, y: 
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(tmp, dx, dy, dw, dh);
+  // Safari libère mal les canvas: les tampons sont réduits à zéro dès qu'ils ont servi (16 images de 1080 × 1350 pour 64 cases).
+  tmp.width = tmp.height = 0;
   ctx.strokeStyle = INK;
   ctx.lineWidth = 3;
   ctx.strokeRect(dx - 1.5, dy - 1.5, dw + 3, dh + 3);
@@ -258,6 +260,7 @@ async function renderPage(images: readonly (SheetImage | undefined)[], first: nu
     ctx.fillText(prefix + (author ? ellipsize(measureAt(capFont), author, room) : ''), c.x, c.captionY);
   }
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+  canvas.width = canvas.height = 0;
   if (!blob) throw new Error('Export PNG impossible sur ce navigateur');
   return blob;
 }

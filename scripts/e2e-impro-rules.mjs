@@ -86,7 +86,7 @@ const setConfig = async (sql, params = []) => {
 await step('mise en place: salle live à quatre cases, deux joueurs, l\'animateur dessine aussi, écran de diffusion', async () => {
   await host.page.goto(`${BASE}#/`);
   await setNickname(host.page, 'Anim', true);
-  await click(host.page, 'Ouvrir une salle live');
+  await click(host.page, 'Ouvrir une salle Multi');
   await click(host.page, 'Créer la salle');
   await host.page.waitForURL(/#\/host\//, T);
   const [g] = await q('select id, invite_token, display_token from impro_games order by created_at desc limit 1');
@@ -175,6 +175,16 @@ await step('réglages réels: durée de dessin, nombre de cases, thème secret (
   await allOn(5);
   if ((await tv.page.locator('.rd-slot').count()) !== 16) throw new Error(`${await tv.page.locator('.rd-slot').count()} cases de planche pour 16`);
   await shot(tv.page, '12-carton-6-planche-16-cases');
+  // Formats longs (32 et 64): la planche d'exemple reste un aperçu de huit emplacements, la durée est annoncée, rien ne déborde.
+  for (const n of [64, 32]) {
+    await setConfig(`total_cases = ${n}`);
+    await tv.page.waitForFunction((k) => document.querySelectorAll('.rd-slot').length === k, 8, T);
+    const ov = await tv.page.evaluate(() => { const f = document.querySelector('.imp-d-frame').getBoundingClientRect(); return [...document.querySelectorAll('.imp-d-frame *')].filter((el) => { const r = el.getBoundingClientRect(); return r.width && (r.bottom > f.bottom + 2 || r.right > f.right + 2); }).length; });
+    if (ov) throw new Error(`${ov} éléments débordent du cadre à ${n} cases`);
+    await shot(tv.page, `12b-carton-6-planche-${n}-cases`);
+  }
+  await setConfig('total_cases = 16');
+  await tv.page.waitForFunction((k) => document.querySelectorAll('.rd-slot').length === k, 16, T);
   await click(host.page, 'Précédent'); await click(host.page, 'Précédent'); await click(host.page, 'Précédent'); await click(host.page, 'Précédent'); // carton 2
   await allOn(1);
   await seen(tv.page, 'Le vrai thème sera dévoilé au lancement de la partie.');

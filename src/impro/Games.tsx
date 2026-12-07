@@ -1,3 +1,4 @@
+import { ASYNC_ENABLED } from '../app/features';
 import { go, hrefOf } from '../app/router';
 import { PageFrame } from '../ui/Page';
 import { ToyButton, ToyCard } from '../ui';
@@ -18,7 +19,7 @@ export function GameRow({ g, bucket }: { g: ImproSummary; bucket: GameKind | 'mi
     <li>
       <a href={gameHref(g)}>
         <strong>{g.theme}</strong>
-        <span>{g.mode === 'live' ? 'En direct' : g.recruiting && g.status === 'drawing' ? 'Multi asynchrone · en recrutement' : 'Multi asynchrone'} · {phaseSummary({ step: g.step, position: g.position, total_cases: g.total_cases })}{g.is_host && g.mode === 'live' ? ' · animateur' : ''}</span>
+        <span>{g.mode === 'live' ? 'Multi' : g.recruiting && g.status === 'drawing' ? 'Multi asynchrone · en recrutement' : 'Multi asynchrone'} · {phaseSummary({ step: g.step, position: g.position, total_cases: g.total_cases })}{g.is_host && g.mode === 'live' ? ' · animateur' : ''}</span>
         <span className="hint">
           {bucket === 'done' ? deletionNotice(g.expires_at) : ACTION_TEXTS[g.my_action]}
           {bucket !== 'done' && left !== null && g.mode === 'async' ? ` · ${g.status === 'lobby' ? 'départ automatique dans' : 'fin du tour dans'} ${clock(left)}` : ''}
@@ -52,8 +53,8 @@ export function GamesScreen() {
         <ToyCard tone="plain" title="Aucune partie pour l’instant" icon="pencil">
           <p className="plain-text">Lance une partie : elle apparaîtra ici, avec les dessins des autres à découvrir quand ils arriveront.</p>
           <div className="row-buttons">
-            <ToyButton variant="primary" icon="pencil" disabled={busy} onClick={() => void again()}>{busy ? 'Recherche…' : 'Jouer en Multi asynchrone'}</ToyButton>
-            <ToyButton variant="soft" icon="play" onClick={() => go({ name: 'solo', cases: 4 })}>Jouer en Solo</ToyButton>
+            {ASYNC_ENABLED && <ToyButton variant="primary" icon="pencil" disabled={busy} onClick={() => void again()}>{busy ? 'Recherche…' : 'Jouer en Multi asynchrone'}</ToyButton>}
+            <ToyButton variant={ASYNC_ENABLED ? 'soft' : 'primary'} icon="play" onClick={() => go({ name: 'solo', cases: 4 })}>Jouer en Solo</ToyButton>
           </div>
           {againError && <p className="imp-notice imp-notice--error" role="alert">{againError}</p>}
         </ToyCard>

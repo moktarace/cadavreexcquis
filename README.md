@@ -20,7 +20,9 @@ Application web installable (PWA), React + TypeScript, backend Supabase (Postgre
 - À la fin : la BD des cases survivantes, **Exporter ma BD** (PNG, autant de fois que l'écran reste ouvert), **Rejouer**, **Retour à l'accueil**. Ni score, ni classement, ni récompense.
 - **Entièrement éphémère et hors ligne** : aucun compte, aucune requête Supabase, rien dans LocalStorage, SessionStorage, IndexedDB ni Cache Storage ; les dessins ne vivent qu'en mémoire vive et sont libérés dès qu'ils sont éliminés ou que la partie se termine. Une fermeture, un rechargement ou un abandon perd la BD (confirmation avant d'abandonner, protection du navigateur à la fermeture ; ni sauvegarde automatique ni reprise). Aucune IA, aucune vérification des dessins : le joueur respecte volontairement les contraintes. Voir [docs/cases-impro.md](docs/cases-impro.md#mode-solo).
 
-### Multi asynchrone : chacun à son rythme
+### Multi asynchrone : chacun à son rythme (masqué pour l'instant)
+
+> Temporairement masqué de l'interface (`VITE_ASYNC_ENABLED` non défini). Code, moteur, tables, tests et liens directs vers les parties existantes sont conservés. Définir `VITE_ASYNC_ENABLED=true` à la construction pour le réafficher.
 
 Écran **Jouer**, grande carte « Multi asynchrone » (« Ensemble, chacun à son rythme. ») : un appui lance la recherche de partie et ouvre l’éditeur, sans écran de réglage (roue dentée pour les options).
 
@@ -33,11 +35,11 @@ Application web installable (PWA), React + TypeScript, backend Supabase (Postgre
 - **Premier dessin** : avant l’éditeur, un briefing présente le thème, le vrai nombre de cases et les vraies informations de recrutement, sans salon d’attente ni nouvelle recherche. **Au retour dans une partie**, le dernier verdict passe avant l’éditeur ou le vote (« Ta case a survécu ! », « La pièce a parlé ! », case survivante, auteur, propositions écartées consultables) puis un bouton mène à l’action (« Dessiner la suite » ou « Découvrir les nouvelles propositions »). Une nouvelle partie ouvre l’éditeur tout de suite, et un dessin en cours n’est jamais interrompu.
 - **Vote** (« Quelle case doit survivre ? ») : grands dessins anonymes, agrandissement au toucher qui ne vote jamais, choix puis confirmation séparée, son propre dessin consultable mais non choisissable. **Fin** (« Votre BD est née ! ») : la planche, ceux qui l’ont dessinée, « Garder notre BD » (PNG), « Rejouer » et la vraie date de suppression des dessins.
 
-### Live : tous ensemble, sur Discord ou devant un écran
+### Multi : tous ensemble, sur Discord ou devant un écran
 
-Écran **Jouer**, carte « Discord / Live » → **Ouvrir une salle live**.
+Écran **Jouer**, carte « Multi » (« Ensemble, case après case. ») → **Ouvrir une salle Multi**. Formats de 2 à 64 cases (options 4, 8, 16, 32 et 64 ; les formats 32 et 64 sont des formats longue durée, avec une durée estimée affichée dans les réglages).
 
-L'animateur ouvre une salle (thème libre ou au hasard, 2 à 16 cases (4 par défaut), 2 à 16 dessinateurs (4 par défaut), durées de dessin et de vote, « je dessine aussi », thème secret), invite avec un QR code ou un lien, et déroule chaque case avec **un seul bouton** : lancer, voir les propositions, ouvrir les votes (ou « Lancer la pièce » quand il n'y a que deux propositions), clore, dévoiler la case survivante, case suivante. Le chronomètre (pause, reprise, temps ajouté) borne les envois et les votes mais ne change jamais d'étape seul. L'**écran de diffusion** (lien séparé, sans aucune commande, 16:9) se partage dans Discord ou se projette.
+L'animateur ouvre une salle (thème libre ou au hasard, 2 à 64 cases (4 par défaut), 2 à 16 dessinateurs (4 par défaut), durées de dessin et de vote, « je dessine aussi », thème secret), invite avec un QR code ou un lien, et déroule chaque case avec **un seul bouton** : lancer, voir les propositions, ouvrir les votes (ou « Lancer la pièce » quand il n'y a que deux propositions), clore, dévoiler la case survivante, case suivante. Le chronomètre (pause, reprise, temps ajouté) borne les envois et les votes mais ne change jamais d'étape seul. L'**écran de diffusion** (lien séparé, sans aucune commande, 16:9) se partage dans Discord ou se projette.
 
 Aucun bot ni compte Discord : voir [la fiche d'animation d'une jam](docs/cases-impro-jam-discord.md).
 
@@ -74,7 +76,7 @@ npm run typecheck && npm test && npm run build
 
 Sans variables Supabase, l'application démarre mais affiche « Serveur non configuré ». Le service worker (installation, notifications) n'est actif que dans la version construite : `npm run build && npm run preview`.
 
-Variables (voir `.env.example`) : `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (clé publique par conception, la sécurité repose sur la RLS et les fonctions), `VITE_VAPID_PUBLIC_KEY` (notifications), `VITE_BASE` (sous-chemin de déploiement, `/` par défaut). Les clés `service_role`, la chaîne de connexion Postgres, `VAPID_PRIVATE_KEY` et `DISPATCH_SECRET` ne vont **jamais** dans le front ni dans git.
+Variables (voir `.env.example`) : `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (clé publique par conception, la sécurité repose sur la RLS et les fonctions), `VITE_VAPID_PUBLIC_KEY` (notifications), `VITE_BASE` (sous-chemin de déploiement, `/` par défaut), `VITE_ASYNC_ENABLED` (`true` pour réafficher le Multi asynchrone, masqué par défaut). Les clés `service_role`, la chaîne de connexion Postgres, `VAPID_PRIVATE_KEY` et `DISPATCH_SECRET` ne vont **jamais** dans le front ni dans git.
 
 ## Supabase depuis une base vide
 
@@ -85,7 +87,7 @@ Variables (voir `.env.example`) : `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABL
    npm run db:apply -- --seed
    ```
 
-   Neuf migrations dans `supabase/migrations/` : `0001_core` (profils, administrateurs, limiteur d'appels), `0002_themes` (banque de thèmes), `0003_impro_engine` (moteur), `0004_storage` (bucket privé `impro`, politiques, file de suppression), `0005_notifications`, `0006_lifecycle` (purge, rappels, planification), `0007_impro_async_instant` (jeu asynchrone immédiat) `0008_impro_coin` (pile ou face, défauts 3/2 et 4/2) et `0009_impro_rules_deck` (présentation des règles en Live) : incrémentales, à appliquer sur une base existante sans rien perdre. Elles ne dépendent d'aucun ancien objet. `supabase/seed.sql` charge 212 thèmes (`supabase/themes.json`, régénérable par `npm run db:themes -- --seed`).
+   Dix migrations dans `supabase/migrations/` : `0001_core` (profils, administrateurs, limiteur d'appels), `0002_themes` (banque de thèmes), `0003_impro_engine` (moteur), `0004_storage` (bucket privé `impro`, politiques, file de suppression), `0005_notifications`, `0006_lifecycle` (purge, rappels, planification), `0007_impro_async_instant` (jeu asynchrone immédiat) `0008_impro_coin` (pile ou face, défauts 3/2 et 4/2) `0009_impro_rules_deck` (présentation des règles en Live) et `0010_impro_long_formats` (formats 32 et 64 cases, vue allégée au-delà de 16 cases) : incrémentales, à appliquer sur une base existante sans rien perdre. Elles ne dépendent d'aucun ancien objet. `supabase/seed.sql` charge 212 thèmes (`supabase/themes.json`, régénérable par `npm run db:themes -- --seed`).
 3. Notifications et suppressions : voir les deux sections suivantes.
 4. Premier administrateur : ouvrir l'application, copier l'identifiant du compte (Réglages), puis dans l'éditeur SQL `select public.grant_admin('<uuid>');`. Aucun administrateur n'existe dans une base neuve.
 
