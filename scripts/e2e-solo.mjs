@@ -631,7 +631,7 @@ await step('Solo 32 cases: progression compacte dès la première case survivant
 });
 
 await step('formats longs 32 et 64: options, estimation, briefing, progression et planche sans débordement sur téléphone, tablette et ordinateur', async () => {
-  const DESKTOP = { viewport: { width: 1280, height: 800 } };
+  const DESKTOP = { viewport: { width: 1280, height: 800 }, hasTouch: true }; // mise en page seulement: les gestes restent des appuis
   for (const [vp, opts] of [['telephone', PHONE], ['tablette', TABLET], ['ordinateur', DESKTOP]]) {
     const { page } = await newPage(opts);
     const hit = (name) => (opts.hasTouch ? tap(page, name) : page.getByRole('button', { name, exact: true }).click(T));
@@ -662,6 +662,7 @@ for (const n of (process.env.SOLO_LONG ?? '').split(',').filter(Boolean).map(Num
   await step(`Solo ${n} cases: parcours complet (${2 * n - 2} dessins), progression compacte, URL d'objets libérées, planche paginée, export en ${n / 4} images`, async () => {
     const { page } = await newPage();
     await instrument(page);
+    fake.log.length = 0; // le journal ne doit contenir que ce que ce parcours émet
     await page.goto(`${BASE}#/solo/${n}`);
     const before = await urlStats(page);
     const t0 = Date.now();
@@ -682,6 +683,8 @@ for (const n of (process.env.SOLO_LONG ?? '').split(',').filter(Boolean).map(Num
     if (mid.maxLive > n + 4) throw new Error(`pic d'URL d'objets: ${mid.maxLive}`);
     if (mid.maxImgs > 40) throw new Error(`${mid.maxImgs} <img> montées en même temps`);
     if (names.length !== n / 4) throw new Error('nombre d\'images exportées');
+    // Aucune requête pendant toute la partie et l'export (l'accueil, lui, parle au serveur: contrôle avant de le rejoindre).
+    if (supabaseCalls().length) throw new Error('requêtes Supabase pendant le Solo long');
     // Quitter libère tout.
     await tap(page, 'Retour à l’accueil').catch(() => undefined);
     await page.getByRole('button', { name: 'Quitter quand même' }).tap({ timeout: 3000 }).catch(() => undefined);
@@ -690,7 +693,6 @@ for (const n of (process.env.SOLO_LONG ?? '').split(',').filter(Boolean).map(Num
     await page.waitForFunction(() => window.__urls.live.size === 0, null, { timeout: 20_000 }).catch(() => undefined);
     const left = await urlStats(page);
     if (left.live !== 0) throw new Error(`${left.live} URL d'objets après avoir quitté`);
-    if (supabaseCalls().length) throw new Error('requêtes Supabase pendant le Solo long');
   });
 }
 
